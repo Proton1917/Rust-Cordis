@@ -15,6 +15,6 @@
 
 支撑 v0.3.0 发行的运行验证与对照测量来自 macOS arm64。Linux x86_64 的 PSS 和时延留待该平台测量。实现量报告分别统计手写生产代码、构建工具、交付模板和生成源码。固定入口实验止于标量门槛。[测量范围与统计明细](measurements/deployment-revision.md)
 
-既有验收场景见[运行时验收范围](14-roadmap-phase2.md)，原版 JS 包源码兼容见[兼容专项](17-upstream-ecosystem-compat.md)，旧版本的开发与测量见[历史记录](history/progress-2026-11-16.md)。
+既有验收场景见[运行时验收范围](14-roadmap-phase2.md)，原版 JS 包源码兼容见[兼容专项](17-upstream-ecosystem-compat.md)，公共生态四阶段计划图见[公共生态架构与实施计划图](18-public-ecosystem-roadmap.md)，旧版本的开发与测量见[历史记录](history/progress-2026-11-16.md)。
 
 核心 0.1.5 先在 `runtime.plugin_dir` 发现插件，随后按 `runtime.source_dirs` 的声明顺序查找其他来源。旧脚手架工程升级核心后，在现有 `[runtime]` 下添加 `source_dirs = ["plugins"]` 即可直接发现源码目录里的清单。保留原来的 `plugin_dir` 能继续找到先前已确认的副本；有运行历史的工程清理 Cargo 目录前，应按 `cordis status --offline` 给出的目录保留这些副本。新建工程的安装目录独立于 Cargo 目录。
