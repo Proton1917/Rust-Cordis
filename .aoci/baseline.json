@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-11-28T17:34:42Z",
+  "updated_at": "2026-11-28T17:41:20Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "275186ee8eae83752217e0246f206adfa3046abcac9cfc6122a88f7db3ddcb5b",
-      "size": 210753,
-      "normalized_sha256": "275186ee8eae83752217e0246f206adfa3046abcac9cfc6122a88f7db3ddcb5b"
+      "sha256": "97b94ec31fa4d6a5a253061975107a6ea7ddbfede6a0cb6ecfbad232cf5722d2",
+      "size": 210880,
+      "normalized_sha256": "97b94ec31fa4d6a5a253061975107a6ea7ddbfede6a0cb6ecfbad232cf5722d2"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1193,9 +1193,9 @@
     },
     "crates/cordis-runtime/src/main.rs": {
       "role": "index",
-      "sha256": "e8c8585ecbb1f62f333b70fc459fbbf278a8140d26a66599335682f13a220776",
-      "size": 1369,
-      "normalized_sha256": "e8c8585ecbb1f62f333b70fc459fbbf278a8140d26a66599335682f13a220776"
+      "sha256": "dc600d0195c74cd93da7fc894feb00beee03674450272a80e9b8e9c6b3920ea0",
+      "size": 1950,
+      "normalized_sha256": "dc600d0195c74cd93da7fc894feb00beee03674450272a80e9b8e9c6b3920ea0"
     },
     "crates/cordis-runtime/src/manifest.rs": {
       "role": "index",

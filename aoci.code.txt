@@ -200,7 +200,7 @@ deployment.rs[OV6M]: F:解析部署配置、应用包和可写路径，从启动
 executor.rs[RP4T]: F:用运行时 Tokio 句柄和单调时钟实现内核的执行接口 | R:code:crates/cordis/src/lib.rs | A:Executor,Spawn,Clock | S:-
 install.rs[PE6L]: F:选择、校验、复制及持久发布插件副本与验证凭据 | R:code:crates/cordis-runtime/src/install/index.rs,code:crates/cordis-artifact/src/lib.rs | A:install,equal | S:跨进程目录锁覆盖候选选择和序号分配；Windows 对目录跳过 sync 并以写权限刷盘文件，跨平台复制相对软链接
 lib.rs[RG4T]: F:公开独立核心的运行入口、配置、契约、清单和状态解析模块 | R:code:crates/cordis-runtime/src/runtime.rs | A:run,run_with_contract | S:-
-main.rs[EG5T]: F:分派运行、状态、版本、服务与开发命令，并以退出状态报告结果 | R:code:crates/cordis-runtime/src/cli.rs | A:cordis | S:-
+main.rs[EG5T]: F:以 8 MiB 主线程与 Tokio 工作线程栈分派运行、状态、版本、服务与开发命令并报告退出状态 | R:code:crates/cordis-runtime/src/cli.rs | A:cordis | S:显式 8 MiB 栈与堆装运行 Future 避免 Windows MSVC 1 MiB 主线程栈在 Debug 下溢出
 manifest.rs[FE6S]: F:把 UTF-8 TOML 插件清单转换为插口、版本、重启和网页声明 | R:code:crates/cordis-runtime/src/catalog.rs | A:Manifest,Entry,Web,parse | S:-
 request.rs[MW7M]: F:解码管理方法，管理有界预约、应答写出后的提交及停机受理 | R:code:crates/cordis-runtime/src/control/outcomes.rs,code:crates/cordis-runtime/src/runtime.rs | A:Operation,Handle,Reserved | S:停机请求写出后与队列提交一起关闭受理；调用者结束等待后队列仍拥有已提交的工作
 runtime.rs[RW8L]: F:恢复持久部署、提交启动候选，协调跨平台信号、检查点与状态发布效应 | R:code:crates/cordis-runtime/src/control.rs,code:crates/cordis-runtime/src/runtime/owner.rs,code:crates/cordis-runtime/src/storage.rs | A:run,run_with_contract | S:状态发布受运行根持有并按停止信号写最后快照；Unix 监听 SIGTERM/SIGINT，Windows 监听 CtrlC/Break/Close/Shutdown
