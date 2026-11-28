@@ -1,0 +1,28 @@
+package cordis:llm@1.0.0;
+
+/// ```cordis
+/// name = "cordis.llm"
+/// ```
+interface llm {
+    use cordis:byte-stream/streams@1.0.0.{byte-stream};
+
+    record chat-message {
+        role: string,
+        content: string,
+    }
+
+    record chat-request {
+        model: string,
+        messages: list<chat-message>,
+        max-tokens: option<u32>,
+    }
+
+    record chat-response {
+        model: string,
+        content: string,
+        finish-reason: string,
+    }
+
+    complete: async func(request: chat-request) -> result<chat-response, string>;
+    stream-complete: async func(request: chat-request) -> result<own<byte-stream>, string>;
+}

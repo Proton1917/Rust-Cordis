@@ -1,0 +1,29 @@
+package cordis:mcp@1.0.0;
+
+/// ```cordis
+/// name = "cordis.mcp"
+/// ```
+interface mcp {
+    record tool-spec {
+        name: string,
+        description: string,
+        input-schema-json: string,
+    }
+
+    record tool-result {
+        content-json: string,
+        is-error: bool,
+    }
+
+    /// ```cordis
+    /// name = "cordis.mcp-tool"
+    /// ```
+    resource mcp-tool {
+        invoke: async func(arguments-json: string) -> result<tool-result, string>;
+    }
+
+    register-tool: async func(spec: tool-spec, handler: own<mcp-tool>) -> result<u64, string>;
+    unregister-tool: async func(id: u64) -> result<_, string>;
+    list-tools: func() -> result<list<tool-spec>, string>;
+    call-tool: async func(name: string, arguments-json: string) -> result<tool-result, string>;
+}

@@ -1,0 +1,11 @@
+package cordis:storage@1.0.0;
+
+/// ```cordis
+/// name = "cordis.storage"
+/// ```
+interface storage {
+    get: func(key: string) -> result<option<list<u8>>, string>;
+    put: func(key: string, value: list<u8>) -> result<_, string>;
+    delete: func(key: string) -> result<bool, string>;
+    %list: func(prefix: string) -> result<list<string>, string>;
+}

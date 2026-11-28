@@ -39,6 +39,14 @@ members = [
     "plugins/window",
     "plugins/installer-api",
     "plugins/installer",
+    "plugins/mcp-api",
+    "plugins/mcp",
+    "plugins/llm-api",
+    "plugins/llm-mock",
+    "plugins/jobs-api",
+    "plugins/jobs",
+    "plugins/storage-api",
+    "plugins/storage",
 ]
 exclude = ["target/tmp", "crates/cordis-up/fuzz", "crates/cordis-supervisor/fixtures/process-plugin", "crates/cordis-supervisor/fixtures/manager-plugin", "crates/cordis-host/tests/fixtures", "crates/cordis-host/tests/driver", "crates/cordis-runtime/fuzz", "crates/cordis-runtime/fixtures/plugin", "crates/cordis-runtime/fixtures/watch-fails", "crates/cordis-runtime/fixtures/console-emitter"]
 resolver = "3"
@@ -92,3 +100,7 @@ stream-api = { path = "plugins/stream-api" }
 secrets-api = { path = "plugins/secrets-api" }
 window-api = { path = "plugins/window-api" }
 installer-api = { path = "plugins/installer-api" }
+mcp-api = { path = "plugins/mcp-api" }
+llm-api = { path = "plugins/llm-api" }
+jobs-api = { path = "plugins/jobs-api" }
+storage-api = { path = "plugins/storage-api" }

@@ -1,0 +1,19 @@
+[package]
+name = "cordis-storage"
+description = "Reference cordis.storage@1.0 plugin providing strict caller(metadata) namespace isolation."
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.85"
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cordis-sdk.workspace = true
+storage-api.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+cordis-testkit.workspace = true

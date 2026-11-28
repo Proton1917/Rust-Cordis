@@ -1,0 +1,18 @@
+[package]
+name = "cordis-llm-mock"
+description = "Reference cordis.llm@1.0 provider plugin supporting deterministic completions and ByteStream streaming."
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.85"
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cordis-sdk.workspace = true
+llm-api.workspace = true
+stream-api.workspace = true
+serde.workspace = true
+serde_json = "=1.0.154"

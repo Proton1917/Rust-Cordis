@@ -1,0 +1,27 @@
+package cordis:jobs@1.0.0;
+
+/// ```cordis
+/// name = "cordis.jobs"
+/// ```
+interface jobs {
+    record job-spec {
+        kind: string,
+        payload-json: string,
+        max-retries: u32,
+    }
+
+    record job-info {
+        id: string,
+        caller: string,
+        kind: string,
+        state: string,
+        attempt: u32,
+        result-json: option<string>,
+        error: option<string>,
+    }
+
+    submit: func(spec: job-spec) -> result<string, string>;
+    status: func(id: string) -> result<option<job-info>, string>;
+    cancel: func(id: string) -> result<bool, string>;
+    %list: func() -> result<list<job-info>, string>;
+}

@@ -1,0 +1,13 @@
+[package]
+name = "llm-api"
+description = "Versioned LLM completion and streaming contract (cordis.llm@1.0) for Rust-cordis."
+version.workspace = true
+edition.workspace = true
+rust-version = "1.85"
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+cordis-sdk.workspace = true
+stream-api.workspace = true
+serde.workspace = true

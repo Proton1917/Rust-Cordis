@@ -43,8 +43,8 @@ Rust-cordis 源自论文《一种面向时空可组合性的编程范式》。�
 ## 先确认
 
 1. 当前项目根目录有 `cordis.toml`（v0.3.x 推荐 `format_version = 2`，原生插件默认共享 `native` 宿主组），插件由 `cordis-dev` 脚手架生成。
-2. 代码若是原版 cordis 写法（从 `cordis` 包导入 `Context`、`ctx.plugin(fn)`），告诉用户 Rust-cordis 尚不能运行，需要改写为本技能的 SDK 写法。
-3. 沿用项目已有的语言和接口；`cordis version`、`cordis-dev version` 查看版本。
+2. 代码若是原版 cordis 写法（从 `cordis` 包导入 `Context`、`Service`、`ctx.plugin(fn)`），可通过独立 Node 兼容宿主 `hosts/cordis-compat-node` 接入 `cordis.toml`（详见 `docs/20-js-compat-matrix.md`）；跨宿主调用均为异步 Proxy，需要原生高性能或严格 WIT 契约时改写为本技能的多语言 SDK 写法。
+3. 沿用项目已有的语言和公共标准契约（`cordis.installer@1.0`、`cordis.mcp@1.0`、`cordis.llm@1.0`、`cordis.jobs@1.0`、`cordis.storage@1.0`）；`cordis version`、`cordis-dev version` 查看版本。
 
 ## 按任务阅读
 

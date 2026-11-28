@@ -6,7 +6,19 @@ Rust-cordis runs independently replaceable components. The kernel manages servic
 
 ## 快速开始
 
-下载并解开 v0.3.1 的 macOS Apple Silicon 压缩包，在解包目录执行以下命令。[macOS arm64 下载](https://github.com/Proton1917/Rust-Cordis/releases/download/v0.3.1/cordis-v0.3.1-aarch64-apple-darwin.tar.gz) · [发布页](https://github.com/Proton1917/Rust-Cordis/releases/tag/v0.3.1)
+使用官方一键安装脚本（支持 macOS arm64、Linux x86_64、Windows x86_64，自动校验 SHA-256）：
+
+```sh
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/Proton1917/Rust-Cordis/main/scripts/install.sh | sh
+```
+
+```powershell
+# Windows PowerShell
+irm https://raw.githubusercontent.com/Proton1917/Rust-Cordis/main/scripts/install.ps1 | iex
+```
+
+也可在 [GitHub Releases](https://github.com/Proton1917/Rust-Cordis/releases) 手动下载三端压缩包并解压运行：
 
 ```sh
 export PATH="$PWD/bin:$PATH"
@@ -49,6 +61,9 @@ cordis run
 |---|---|
 | 在 Rust 程序中直接使用组件内核 | [内核与运行示例](crates/cordis/README.md) |
 | 开发进程插件 | [Python SDK](sdks/python/README.md) · [TypeScript SDK](sdks/typescript/cordis-sdk/README.md) |
+| 运行原版 JS `cordis` 插件 | [兼容宿主](hosts/cordis-compat-node/README.md) · [支持矩阵](docs/20-js-compat-matrix.md) |
+| 远端插件分发与热插拔 | [cordis-registry/v1 规范](docs/19-registry-v1.md) · [installer 插件](plugins/installer/src/lib.rs) |
+| 跨语言生态标杆 Demo（Rust + Python + JS + MCP） | [生态标杆示例](examples/ecosystem-showcase/README.md) · [贡献者指南](docs/21-contributor-ecosystem-guide.md) |
 | 编写页面或全栈插件 | [浏览器宿主](sdks/typescript/cordis-web/README.md) · [可运行的网页示例](examples/web/README.md) |
 | 理解原生调用、热替换和资源回收 | [原生接口](docs/12-abi-v1.md) · [实例生命周期](docs/11-plugin-model.md) |
 | 阅读架构设计和历史数据 | [架构决定](docs/adr/0057-shared-host-and-plugin-contract.md) · [分阶段的原始测量](docs/history/progress-2026-11-16.md) |

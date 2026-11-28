@@ -569,6 +569,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "cordis-jobs"
+version = "0.1.0"
+dependencies = [
+ "cordis-sdk",
+ "jobs-api",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "cordis-llm-mock"
+version = "0.1.0"
+dependencies = [
+ "cordis-sdk",
+ "llm-api",
+ "serde",
+ "serde_json",
+ "stream-api",
+]
+
+[[package]]
+name = "cordis-mcp"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "cordis-sdk",
+ "cordis-testkit",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "mcp-api",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "cordis-process"
 version = "0.1.1"
 dependencies = [
@@ -648,6 +688,16 @@ dependencies = [
  "secrets-api",
  "serde",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "cordis-storage"
+version = "0.1.0"
+dependencies = [
+ "cordis-sdk",
+ "cordis-testkit",
+ "serde",
+ "storage-api",
 ]
 
 [[package]]
@@ -1928,6 +1978,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "jobs-api"
+version = "0.1.0"
+dependencies = [
+ "cordis-sdk",
+ "serde",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2057,6 +2115,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "llm-api"
+version = "0.1.0"
+dependencies = [
+ "cordis-sdk",
+ "serde",
+ "stream-api",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2096,6 +2163,14 @@ name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
+
+[[package]]
+name = "mcp-api"
+version = "0.1.0"
+dependencies = [
+ "cordis-sdk",
+ "serde",
+]
 
 [[package]]
 name = "memchr"
@@ -3272,6 +3347,14 @@ dependencies = [
  "libc",
  "psm",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "storage-api"
+version = "0.1.0"
+dependencies = [
+ "cordis-sdk",
+ "serde",
 ]
 
 [[package]]
