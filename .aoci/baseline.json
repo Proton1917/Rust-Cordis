@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-11-28T14:44:41Z",
+  "updated_at": "2026-11-28T16:07:45Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -65,9 +65,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "a0d010f00b48a781835a571c76c6b0c3c30e16f170a4a7444f0ab79e83a6297f",
-      "size": 197363,
-      "normalized_sha256": "a0d010f00b48a781835a571c76c6b0c3c30e16f170a4a7444f0ab79e83a6297f"
+      "sha256": "60b21898ad00336dd94edf89b0cba2fbdaca680426c081169798e75590cb380e",
+      "size": 197797,
+      "normalized_sha256": "60b21898ad00336dd94edf89b0cba2fbdaca680426c081169798e75590cb380e"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -2241,11 +2241,17 @@
       "size": 1380,
       "normalized_sha256": "894d56cf88717b788d4ede6dac89bfa7e36ce73c28a1990a8d870be10efb11b4"
     },
+    "docs/18-public-ecosystem-roadmap.md": {
+      "role": "index",
+      "sha256": "39e582f11eb66d8355487b8552b63f1c7c14efc10445669551894fe853097411",
+      "size": 12125,
+      "normalized_sha256": "39e582f11eb66d8355487b8552b63f1c7c14efc10445669551894fe853097411"
+    },
     "docs/PROGRESS.md": {
       "role": "index",
-      "sha256": "78e88553f8b4f76b8c77b85752348b2b43f67f8c294fcd2c8b17b020f09c6c8f",
-      "size": 4433,
-      "normalized_sha256": "78e88553f8b4f76b8c77b85752348b2b43f67f8c294fcd2c8b17b020f09c6c8f"
+      "sha256": "5c279f8b2ea8db632f916e550828787b33904ed42e4ee7643c68e5a51a26a5db",
+      "size": 4539,
+      "normalized_sha256": "5c279f8b2ea8db632f916e550828787b33904ed42e4ee7643c68e5a51a26a5db"
     },
     "docs/abi/v1-layout.txt": {
       "role": "index",

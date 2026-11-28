@@ -362,7 +362,8 @@ lifecycle_generated.rs[RW7S]: F:实现由 Lean 决策树生成的纤程迁移、
 15-universal-socket.md[SE7T]: F:说明核心、原生宿主与独立插件的职责、调用路径及分组演进 | R:code:docs/12-abi-v1.md,code:docs/16-up1-protocol.md | A:- | S:共享默认组属于新格式的设计，现行清单沿用原有分组语义
 16-up1-protocol.md[SN8S]: F:规定 UP/1 帧、字节与并发预算、调用时限、终态和资源所有权 | R:code:crates/cordis-up/src/rpc.rs,code:crates/cordis-up/src/codec.rs | A:- | S:Rust 写端首字节前可撤回或更新剩余时限；控制消息用保留额度保持 FIFO；回调额度至实际析构
 17-upstream-ecosystem-compat.md[SE4T]: F:说明原版 JavaScript 包兼容所需宿主语义和 C0 至 C4 专项状态 | R:code:docs/adr/0050-upstream-compat-host.md | A:- | S:-
-PROGRESS.md[SV6T]: F:记录各发行版组件身份、v0.3.1 修复、v0.3.0 测量范围及 main 分支 Windows x86_64 MSVC 真机验证 | R:code:docs/guide.md,code:docs/measurements/deployment-revision.md | A:- | S:原生 ABI 沿用 1.2，固定入口实验沿独立门槛评价
+18-public-ecosystem-roadmap.md[SE6S]: F:规划 Rust-cordis 公共生态全景架构、E1-E4 四阶段里程碑、Lean 4 先行门禁与新对话接续入口 | R:code:docs/17-upstream-ecosystem-compat.md,code:docs/adr/0050-upstream-compat-host.md,code:docs/PROGRESS.md | A:- | S:各阶段开工前建议先跑 Lean 4 形式化验证确认基线；生态能力全由外部插件或独立宿主交付，核心零网络与零语言引擎
+PROGRESS.md[SV6T]: F:记录各发行版组件身份、v0.3.1 修复、v0.3.0 测量范围、Windows 真机验证及公共生态计划图入口 | R:code:docs/guide.md,code:docs/18-public-ecosystem-roadmap.md | A:- | S:原生 ABI 沿用 1.2，固定入口实验沿独立门槛评价
 context-paradigm.md[SB7S]: F:将论文中的上下文、可撤销效应、反应式依赖与插件组合映射到 Lean 和 Rust | R:code:formal/RevertibleEffects.lean,code:formal/ReactiveCoeffects.lean,code:formal/PluginPrinciple.lean,code:docs/component-ownership.md | A:- | S:业务逆操作随本次效应记录并逆序执行；选择性撤销和合并重分组分别依赖所有权或可交换条件及元数据代数规律
 guide.md[SE6S]: F:说明 v0.3.1 工程创建、部署格式、管理票据、打包和启动恢复行为 | R:code:docs/PROGRESS.md,code:docs/deployment-semantics.md | A:- | S:启动与状态查询依当前配置定位状态目录，启动候选被拒且原部署恢复时由状态查询显示错误
 deployment-semantics.md[SB7T]: F:规定部署转换、持久决定、状态缓存和调用资源所有权 | R:code:docs/01-semantics.md,code:crates/cordis-runtime/src/storage.rs,code:tools/deployment_model.py | A:- | S:检查点缓存绑定目录且同步确认后发布，持久保证要求状态目录路径已持久存在
