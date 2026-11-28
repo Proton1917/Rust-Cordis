@@ -5,7 +5,7 @@
 .gitignore[FV3T]: F:排除上游参考检出、构建产物、本地测试报告和语言依赖目录 | R:- | A:- | S:-
 AGENTS.md[SC5S]: F:介绍项目文档入口，规定 AOCI 索引初始化、读取验证与维护流程 | R:code:docs/PROGRESS.md,code:docs/00-strategy.md,code:docs/guide.md | A:- | S:-
 CLAUDE.md[SC2T]: F:为 Claude Code 引入本仓库的代理规则 | R:code:AGENTS.md | A:@AGENTS.md | S:-
-Cargo.toml[FV7T]: F:登记 Rust 工作区、共享依赖与独立夹具，提供跨平台（含 windows-sys）依赖声明 | R:code:crates/cordis-runtime/Cargo.toml,code:crates/cordis-artifact/Cargo.toml | A:resolver=3,edition=2024,rust-version=1.96 | S:多语言基准与部分动态库夹具拥有独立的 Cargo 工作区
+Cargo.toml[FV7T]: F:登记 Rust 工作区、公开 SDK 版本依赖、仓库元数据与跨平台依赖声明 | R:code:crates/cordis-runtime/Cargo.toml,code:crates/cordis-sdk/Cargo.toml | A:resolver=3,edition=2024,rust-version=1.96 | S:工作区默认 publish=false，多语言基准与部分夹具使用独立工作区
 LICENSE[SZ2T]: F:保存 MIT 许可及项目和上游 Cordis 的版权声明 | R:- | A:- | S:-
 README.md[SG5T]: F:介绍可独立换代的组件运行时、v0.3.1 macOS 下载和工程开发入口 | R:code:docs/guide.md,code:docs/PROGRESS.md | A:- | S:-
 rust-toolchain.toml[FV4T]: F:固定工作区 Rust 1.96.0 工具链与格式化和 lint 组件 | R:code:Cargo.toml | A:- | S:-
@@ -46,7 +46,7 @@ Cargo.toml[FV3T]: F:定义 Rust 跨进程时延探针的独立动态库构建 | 
 lib.rs[TP5M]: F:在真实原生消费者中测量串行和并发 KV 读取，验证继承状态的字节序列 | R:code:benchmarks/deployment/rpc.py,code:plugins/kv-api/src/lib.rs | A:Latency,StateProbe,concurrent_reads | S:并发线程统一放行且每次校验字节；计时包含结果释放，成功后原子发布报告
 
 ===/<repository>/crates/cordis-abi/===
-Cargo.toml[FV5T]: F:设置原生 ABI crate 0.1.5 的构建版本、序列化依赖与边界测试特性 | R:code:crates/cordis-abi/src/lib.rs | A:test-support | S:最低 Rust 版本为 1.85，回环测试后端按需启用
+Cargo.toml[FV5T]: F:设置公开可发布的原生 ABI crate 0.1.5 元数据、序列化依赖与边界测试特性 | R:code:crates/cordis-abi/src/lib.rs | A:publish=true,test-support | S:最低 Rust 版本为 1.85，回环测试后端按需启用
 
 ===/<repository>/crates/cordis-abi/src/===
 ambient.rs[LE7T]: F:向原生插件 ABI 边界提供插件侧执行环境的进入和释放钩子 | R:code:crates/cordis-abi/src/error.rs,code:crates/cordis-abi/src/descriptor.rs | A:Ambient,install | S:每份静态链接的动态库各有一个 OnceLock；SDK 在握手时登记
@@ -72,7 +72,7 @@ Cargo.toml[FV3T]: F:定义通道桥接 crate 的 UP/1、同步和异步 I/O 依�
 lib.rs[MN7M]: F:为获准物理连接建立受限的逻辑通道并转发原始 CBOR 帧 | R:code:crates/cordis-up/src/payload.rs,code:crates/cordis-host/src/forward.rs | A:Channels::authorize,Channels::open,Channels::frame,Channels::revoke | S:页面连接预算按转发方独立计算，撤销授权会关闭所属通道
 
 ===/<repository>/crates/cordis-contract/===
-Cargo.toml[FV3T]: F:配置原生契约套件辅助库及 SDK 依赖 | R:code:crates/cordis-contract/src/lib.rs | A:- | S:-
+Cargo.toml[FV3T]: F:配置公开可发布的原生契约套件辅助库元数据及 SDK 依赖 | R:code:crates/cordis-contract/src/lib.rs | A:publish=true | S:-
 
 ===/<repository>/crates/cordis-contract/src/===
 lib.rs[LQ5T]: F:将每项契约断言及预期与实测诊断报给运行时 | R:code:crates/cordis-sdk/src/builtin.rs | A:Suite::new,Suite::check,Suite::equal | S:-
@@ -83,9 +83,9 @@ build.rs[XV5T]: F:在编译时记录脚手架依赖使用的完整 Git 修订 | 
 
 ===/<repository>/crates/cordis-dev/src/===
 idl.rs[XE5T]: F:从 WIT 文件生成 Rust、两种 Python 模式或两种 TypeScript 模式绑定 | R:code:crates/cordis-idl/src/lib.rs | A:idl gen,--lang,--feature,--output | S:-
-main.rs[EV6S]: F:提供 Cordis 开发命令入口并将参数交给脚手架、打包和验证流程 | R:code:crates/cordis-dev/src/scaffold.rs,code:crates/cordis-dev/src/pack/mod.rs | A:cordis-dev | S:-
+main.rs[EV6S]: F:提供 Cordis 开发命令入口，支持本机路径、Git 修订与 crates.io 源创建项目并转交打包验证 | R:code:crates/cordis-dev/src/scaffold.rs,code:crates/cordis-dev/src/pack/mod.rs | A:cordis-dev,--sdk-registry | S:环境变量 CORDIS_SDK_SOURCE=registry 与 --sdk-registry 均选择发布版本依赖
 receipts.rs[DQ6S]: F:管理验证会话、受检库副本（dylib/so/dll）、套件清单及印记的字节比较 | R:code:crates/cordis-dev/src/verify.rs,code:crates/cordis-dev/src/pack/plugins/verification.rs | A:session,read,suite,save,stamp_path,files_equal | S:目录锁覆盖验证序号分配；分块比较同一内容后才能复用印记
-scaffold.rs[XE6M]: F:生成格式 2 的原生工程、Cargo 工作区及部署配置并登记实例 | R:code:crates/cordis-dev/src/scaffold/process.rs,code:crates/cordis-dev/src/pack/mod.rs | A:project,plugin | S:生成项目的核心要求从 0.1.10 起，发布态通过实例配置选择包内观察路径
+scaffold.rs[XE6M]: F:按所选 SDK 来源生成格式 2 原生工程、Cargo 工作区与部署配置并登记实例 | R:code:crates/cordis-dev/src/scaffold/process.rs,code:crates/cordis-dev/src/pack/mod.rs | A:project,plugin,SdkSource | S:核心要求从 0.1.10 起，Registry 模式仅写版本，发布态通过实例配置覆盖观察路径
 tooling.rs[XV5S]: F:解析跨平台开发程序位置与插件来源，受限执行子进程（支持注入环境变量）及原生描述查询 | R:code:crates/cordis-process/src/lib.rs | A:plugin_paths,executable,command,command_with_env,describe | S:Windows 无扩展名程序自动匹配 .exe；脚手架重名检查和打包沿主目录在前的声明顺序
 verify.rs[TQ6M]: F:固定待测库，匹配接口覆盖套件并运行真实验证部署 | R:code:crates/cordis-dev/src/receipts.rs,code:crates/cordis-dev/src/pack/plugins/verification.rs | A:verify,covered | S:描述与运行使用同一被测副本，独立验证和打包共用覆盖判定
 
@@ -226,7 +226,7 @@ web.rs[AU7S]: F:准备网页实例增删与变更，按部署结果更新、恢�
 permissions.rs[AS7M]: F:把单实例管理授权与转发能力交给一个挂载效应并观察撤回结果 | R:code:crates/cordis-runtime/src/control.rs,code:crates/cordis/src/effect.rs | A:MountScope | S:正常释放与等待取消共用内核清理，最后一个共享所有者撤回授权，已取得的前缀也参与回收
 
 ===/<repository>/crates/cordis-sdk-macros/===
-Cargo.toml[FV3T]: F:声明 SDK 过程宏 0.1.3 的编译目标与语法生成依赖 | R:code:crates/cordis-sdk-macros/src/lib.rs | A:- | S:-
+Cargo.toml[FV3T]: F:声明公开可发布的 SDK 过程宏 0.1.3 编译目标、元数据与语法生成依赖 | R:code:crates/cordis-sdk-macros/src/lib.rs | A:publish=true | S:-
 
 ===/<repository>/crates/cordis-sdk-macros/src/===
 async_method.rs[LE5T]: F:将异步接口及实现签名转换为携带借用生存期的 BoxFuture | R:code:crates/cordis-sdk-macros/src/interface.rs | A:lower_signature,lower_impl | S:-
@@ -244,7 +244,7 @@ generate.rs[LE8M]: F:为服务接口生成普通和作用域方法表、代理�
 adapter.rs[LN6S]: F:生成聚合的 Serde 转换并维持类型化 Option 与 Buf 布局 | R:code:crates/cordis-sdk-macros/src/types.rs,code:crates/cordis-abi/src/encoding.rs | A:- | S:导出资源由最内层 Buf 持有，解析完成后释放输入缓冲
 
 ===/<repository>/crates/cordis-sdk/===
-Cargo.toml[FV4T]: F:配置 Rust SDK 0.3.0 的宏、ABI 依赖与可选库级执行环境 | R:code:crates/cordis-sdk/src/ambient.rs,code:crates/cordis-sdk/src/builtin.rs | A:default=tokio | S:ABI 回环测试依赖归开发构建
+Cargo.toml[FV4T]: F:配置公开可发布的 Rust SDK 0.3.0 元数据、宏与 ABI 依赖及可选库级 Tokio 环境 | R:code:crates/cordis-sdk/src/ambient.rs,code:crates/cordis-sdk/src/builtin.rs | A:publish=true,default=tokio | S:ABI 回环测试依赖归开发构建
 build.rs[XV4T]: F:把构建时 Rust 编译器版本与目标平台写入 SDK 编译环境 | R:code:crates/cordis-sdk/src/lib.rs | A:CORDIS_RUSTC,CORDIS_TARGET | S:-
 
 ===/<repository>/crates/cordis-sdk/src/===
@@ -289,7 +289,7 @@ lib.rs[TQ5S]: F:提供确定性任务调度、手动时钟及测试构建和清�
 python.rs[XQ3T]: F:提供跨环境 Python 解释器选择与测试依赖安装命令（兼容 Windows 与 PIP_USER=0） | R:code:crates/cordis-testkit/src/lib.rs | A:command,install_dependencies | S:优先 CORDIS_PYTHON 或 conda base，缺省回退 python/python3
 
 ===/<repository>/crates/cordis-types/===
-Cargo.toml[FV3T]: F:声明共享运行时类型库 0.1.3 的序列化依赖和编译要求 | R:code:crates/cordis-types/src/lib.rs | A:- | S:-
+Cargo.toml[FV3T]: F:声明公开可发布的共享运行时类型库 0.1.3 元数据、序列化依赖和编译要求 | R:code:crates/cordis-types/src/lib.rs | A:publish=true | S:-
 
 ===/<repository>/crates/cordis-types/src/===
 context.rs[LD4T]: F:定义隔离域、拦截元数据和上下文派生选项的数据格式 | R:code:crates/cordis-up/src/payload.rs | A:Isolation,Interception,ContextOptions | S:-
@@ -768,7 +768,7 @@ ui.rs[IU6M]: F:在系统主线程持有 macOS/Linux/Windows WebView 窗口，处
 
 ===/<repository>/sdks/python/===
 README.md[SE5T]: F:说明 Python 插件启动、绑定生成、UP/1 值预算和异步回调准入 | R:code:sdks/python/cordis_sdk/budget.py,code:sdks/python/cordis_sdk/runtime.py | A:- | S:回调取消以后仍持有任务及接收字节额度至实际完成
-pyproject.toml[FV3T]: F:声明 Python SDK 0.1.4 的安装元数据、解释器条件与 CBOR 依赖 | R:code:sdks/python/cordis_sdk/__init__.py | A:cordis-sdk | S:-
+pyproject.toml[FV3T]: F:声明 Python SDK 0.1.4 的 PyPI 发布元数据、解释器条件与 CBOR 依赖 | R:code:sdks/python/cordis_sdk/__init__.py | A:cordis-sdk | S:-
 requirements.txt[FV2T]: F:固定进程插件使用的 cbor2 依赖版本 | R:code:sdks/python/pyproject.toml | A:- | S:-
 
 ===/<repository>/sdks/python/cordis_sdk/===
@@ -791,7 +791,7 @@ package.json[FV2T]: F:登记进程 SDK 与网页 SDK 的 npm 工作区和统一�
 ===/<repository>/sdks/typescript/cordis-sdk/===
 README.md[SE5T]: F:介绍 Node SDK 的插件启动、独立或共享 WIT 绑定、服务生命周期及队列与回调额度 | R:code:sdks/typescript/cordis-sdk/src/index.ts,code:sdks/typescript/cordis-sdk/src/runtime.ts | A:- | S:异步通知的回调额度覆盖取消至实际完成，正安全整数配置在运行入口验证
 build.mjs[XV4T]: F:用 TypeScript 编译器配置和诊断编译 SDK 或浏览器项目 | R:code:sdks/typescript/build.mjs,code:sdks/typescript/cordis-sdk/tsconfig.json | A:compile | S:-
-package.json[FV3T]: F:指定 Node 进程 SDK 0.2.3 的模块入口、类型声明、编译命令与依赖 | R:code:sdks/typescript/cordis-sdk/src/index.ts | A:npm run build | S:-
+package.json[FV3T]: F:指定 Node 进程 SDK 0.2.3 的 npm 发布元数据、模块入口、类型声明与依赖 | R:code:sdks/typescript/cordis-sdk/src/index.ts | A:npm run build | S:-
 tsconfig.json[FV2T]: F:配置进程 SDK 的严格 NodeNext 编译、类型声明和输出位置 | R:code:sdks/typescript/cordis-sdk/package.json | A:- | S:-
 
 ===/<repository>/sdks/typescript/cordis-sdk/src/===
@@ -813,7 +813,7 @@ wit.ts[LN6M]: F:按调用方提供的 WIT 类型图转换 TypeScript 值、预�
 
 ===/<repository>/sdks/typescript/cordis-web/===
 README.md[SU5S]: F:说明浏览器连接、组件声明、服务、效应及替换状态的使用 | R:code:sdks/typescript/cordis-web/src/index.ts,code:examples/web/README.md | A:- | S:-
-package.json[FV3T]: F:声明浏览器 SDK 0.1.3 的模块入口及打包依赖 | R:code:sdks/typescript/build.mjs,code:sdks/typescript/cordis-web/src/index.ts | A:npm run build | S:-
+package.json[FV3T]: F:声明浏览器 SDK 0.1.3 的 npm 发布元数据、模块入口及打包依赖 | R:code:sdks/typescript/build.mjs,code:sdks/typescript/cordis-web/src/index.ts | A:npm run build | S:-
 tsconfig.json[FV2T]: F:设置浏览器 SDK 的 DOM 类型检查和打包器模块解析 | R:code:sdks/typescript/cordis-web/package.json | A:- | S:-
 
 ===/<repository>/sdks/typescript/cordis-web/src/===
@@ -868,7 +868,7 @@ execution_semantics_probe.py[XQ6M]: F:提取原生库和回调源码，用真实
 path-remapping.json[FV4T]: F:统一 Rust、C/C++ 和 Apple 链接调试路径重映射规则 | R:code:tools/build_paths.rs,code:tools/build_paths.py | A:- | S:-
 plugin_principle_probe.py[XQ7L]: F:验证统一插件装配源码、核心依赖边界及构造、身份和 RPC 来源 | R:code:formal/PluginPrinciple.lean,code:formal/plugin_principle_probe.rs,code:formal/PluginSourceVectors.lean | A:closed_structure,certificate,dependency_boundary,verify | S:完整受支持方法体形状须通过证书，另外编译实际函数并记录生产回归与变异控制
 protocol_storage_probe.py[XQ6M]: F:编译生产字节租约方法并核对 Lean 向量，协调脚本 SDK 终态探针 | R:code:formal/ProtocolProbe.lean,code:crates/cordis-up/src/rpc/buffer.rs,code:tools/sdk_terminal_probe.py | A:required_budget_inputs,verify | S:预算观察在顺序锁适配下运行，包含 Drop 后额度；输入缺失或负控通过使检查失败
-release.py[OV5S]: F:构建 macOS arm64 发行包，签署并核对程序架构和路径隐私，生成版本表及归档 | R:code:tools/release/README.md,code:tools/release/cordis.toml | A:component_versions,inspect,archive_package | S:发行工具固定构建时源码修订，内置网页 SDK 和进程 SDK 的版本分别取自各自包清单
+release.py[OV6M]: F:构建并检验 macOS/Linux/Windows 三端发行包与九项核心插件，生成归档及 SHA-256 清单 | R:code:tools/release/README.md,code:tools/build_paths.py | A:build,inspect,archive_package,merge_checksums | S:三端核对 Mach-O/ELF/PE 架构并做全字节路径隐私零命中检查，短用户名按路径段匹配避免误报
 sdk_terminal_probe.py[XQ6S]: F:提取 Python 和 TypeScript 的响应终态方法，以实际 Future 与 Map 逐迹执行 | R:code:formal/SdkProtocol.lean,code:tools/protocol_storage_probe.py,code:sdks/python/cordis_sdk/wire.py | A:python_response,run_python,check_sdk | S:方法体保留生产逻辑；消息支持对象明列，负控删除重复应答保护或待处理项领取
 source_lines.py[XQ3T]: F:使用 cloc 的 Rust 注释规则统计源码并按文件保留重复内容 | R:code:docs/13-runtime-architecture.md | A:- | S:-
 storage_program_probe.py[XQ7L]: F:对实际跨平台存储方法生成控制流证书，比较逐 I/O 轨迹、故障、崩溃和恢复 | R:code:formal/StorageControlFlow.lean,code:formal/storage_program_probe.rs,code:crates/cordis-runtime/src/storage.rs | A:source_template,compile_control_flow_certificate,check | S:受限解析须消费完整方法体（含跨平台部署锁、目录同步与 publish 先 drop 后 rename）；分别执行正向事务、中断恢复与屏障重试
@@ -879,7 +879,7 @@ conformance_run.py[XQ7M]: F:把适用的上游矩阵条目绑定到实际 Rust �
 verify_semantics.py[XQ7L]: F:校验证明覆盖、公理、生成生产源码、源码桥接和定向反例，并保存验证证据 | R:code:formal/Audit.lean,code:formal/Generate.lean,code:formal/decision_probe.rs | A:verify,--write-generated,--evidence | S:在同一源码依赖闭包下检查声明归属和执行证据；开始运行即撤回旧结论，失败原子写入实际阶段
 
 ===/<repository>/tools/release/===
-README.md[SV4T]: F:为正式发行包生成组件版本表、启动示例、票据查询与状态迁移说明 | R:code:tools/release.py,code:tools/release/cordis.toml,code:docs/guide.md | A:- | S:-
+README.md[SV4T]: F:为三端正式发行包生成组件版本表、双平台启动示例、查询与安全说明 | R:code:tools/release.py,code:docs/guide.md | A:- | S:-
 cordis.toml[FN3T]: F:配置发布包的 HTTP 入口、转发授权和默认检查点周期 | R:code:tools/release/README.md | A:- | S:-
 
 ===/<repository>/benchmarks/deployment/===
@@ -964,7 +964,9 @@ log-provenance.json[TQ4S]: F:记录纳入性能资料的日志、规范化处理
 summary.json[TQ5T]: F:汇总 Rust 用例、跨语言契约、静态检查及验证平台约束 | R:code:docs/measurements/runtime-efficiency.md,code:docs/measurements/runtime-efficiency/validation/language-contracts.json | A:rust,languages,clippy | S:Linux 上的 macOS 专属 watch 用例选中零项；计时入口单独运行
 
 ===/<repository>/.github/workflows/===
+ci-cross-platform.yml[TQ6S]: F:在 macOS arm64、Linux x86_64 与 Windows x86_64 执行格式化、Clippy、多语言 SDK 测试及路径隐私发版冒烟 | R:code:tools/release.py,code:scripts/install.sh,code:scripts/install.ps1 | A:verify | S:三端构建路径重映射发行包并由安装脚本在干净目录验证脚手架
 conformance.yml[TQ6S]: F:在固定 Rust、Lean 与 Node 环境验证运行时模型、源码探针、上游一致性、格式、Clippy 与 macOS 兼容 | R:code:tools/verify_semantics.py,code:tools/conformance_run.py,code:docs/formal-semantics.md | A:conformance,macos | S:上游固定提交；归档证明和矩阵的独立执行证据，另含 macos-15 任务校验 watch_compat 与桌面构建
+release.yml[OV6S]: F:响应标签与手动触发构建三端发行包、校验公开 SDK 打包并聚合 SHA256SUMS 发布 GitHub Release | R:code:tools/release.py,code:Cargo.toml | A:build,verify-sdks,publish | S:公开 Rust SDK 以单次多包命令干跑打包，仅标签推送创建正式 Release
 runtime-ownership.yml[TQ6T]: F:执行运行时库测试及真实进程的离线所有权回归并发布日志 | R:code:tools/conformance_run.py,code:crates/cordis-runtime/src/runtime.rs | A:ownership | S:检查五项具名离线用例均实际通过，空库测试清单视为证据失败
 
 ===/<repository>/crates/cordis-artifact/===
@@ -1085,3 +1087,7 @@ prepare.rs[AW8L]: F:准备进程和原生批次来源，执行全批配置与依
 instances.rs[RE8M]: F:管理实例及父子页面实例的挂载、远端配置检查、更新、销毁与目录查询 | R:code:crates/cordis-supervisor/src/manager/lifecycle.rs,code:crates/cordis-supervisor/src/manager/generation.rs,code:crates/cordis-supervisor/src/manager/views.rs | A:Manager::mount,Manager::mount_in,Manager::mount_child_instance,Manager::mount_owned_child,Manager::update,Manager::dispose | S:子实例由父上下文的 owned-child 效应拥有并按纤程身份清理目录；根部署检查点仅选取直属管理器纤程的实例
 recovery.rs[RR8M]: F:管理实例稳定等待、确认期观察、断连监控、退避重启、失败撤回与有序停机 | R:code:crates/cordis-supervisor/src/manager/lifecycle.rs,code:crates/cordis-supervisor/src/manager/lifecycle/state.rs,code:crates/cordis-supervisor/src/manager/batch.rs | A:- | S:断连退避在队列外计时并在执行前重核分组和当前连接；停机复用已有停机导出快照并在工作队列退出时兜底清理
 state.rs[RD8L]: F:管理冻结快照租约、周期检查点、停机导出、状态继承与解冻恢复 | R:code:crates/cordis-supervisor/src/manager/lifecycle.rs,code:crates/cordis-supervisor/src/manager/transition.rs,code:crates/cordis-supervisor/src/manager/generation.rs | A:FrozenSnapshot,Manager::freeze_instances,Manager::thaw_snapshot,Manager::checkpoint_instance,Manager::export_shutdown | S:冻结快照最后所有者放弃时交给工作者解冻；普通检查点逐实例释放写权，换代和停机维持批量冻结
+
+===/<repository>/scripts/===
+install.ps1[OV5S]: F:在 Windows x86_64 下载校验官方发行 zip，安装至本地目录并可选写入用户 PATH | R:code:tools/release.py | A:-Version,-InstallDir,-BaseUrl,-NoModifyPath | S:解压前先以 SHA-256 核对校验和，支持 file:// 镜像源并在安装后立即执行版本自检
+install.sh[OV5S]: F:识别 macOS arm64 与 Linux x86_64 平台，下载校验发行归档并安装到用户目录 | R:code:tools/release.py | A:--version,--dir,--base-url,--no-modify-path | S:解压前必须通过 sha256sum 或 shasum 校验，支持 file:// 镜像并在安装后执行版本检查

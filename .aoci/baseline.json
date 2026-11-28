@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-11-28T16:07:45Z",
+  "updated_at": "2026-11-28T16:50:51Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -9,11 +9,23 @@
       "size": 291,
       "normalized_sha256": "21fa16a2122e2b0360b47502c577428b645437e08e9e87ffba661f84853cb476"
     },
+    ".github/workflows/ci-cross-platform.yml": {
+      "role": "index",
+      "sha256": "069a6c460f87d17aba1e09cd655adc5f63602507353a13cd1c24e8f2428105b5",
+      "size": 4510,
+      "normalized_sha256": "069a6c460f87d17aba1e09cd655adc5f63602507353a13cd1c24e8f2428105b5"
+    },
     ".github/workflows/conformance.yml": {
       "role": "index",
       "sha256": "19c80d6aa87d320e157411eaee6f6b7e53c5ecf810216847dc0f857fb10a0911",
       "size": 5872,
       "normalized_sha256": "19c80d6aa87d320e157411eaee6f6b7e53c5ecf810216847dc0f857fb10a0911"
+    },
+    ".github/workflows/release.yml": {
+      "role": "index",
+      "sha256": "aa8e7b4175e0d954d0ef7de87d4f8b368aa4e59f5a3763b25047cd5fb0f34be1",
+      "size": 5109,
+      "normalized_sha256": "aa8e7b4175e0d954d0ef7de87d4f8b368aa4e59f5a3763b25047cd5fb0f34be1"
     },
     ".github/workflows/runtime-ownership.yml": {
       "role": "index",
@@ -47,9 +59,9 @@
     },
     "Cargo.toml": {
       "role": "index",
-      "sha256": "dcbd7d8dfd9606a23ff52cb7602c15847f3ff0058be059f66d55ffe6bccf5510",
-      "size": 3303,
-      "normalized_sha256": "dcbd7d8dfd9606a23ff52cb7602c15847f3ff0058be059f66d55ffe6bccf5510"
+      "sha256": "a430c7f241dc65122d9098145f5dedcff6a4a7c92a0931a886a10802b7036b9a",
+      "size": 3510,
+      "normalized_sha256": "a430c7f241dc65122d9098145f5dedcff6a4a7c92a0931a886a10802b7036b9a"
     },
     "LICENSE": {
       "role": "index",
@@ -65,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "60b21898ad00336dd94edf89b0cba2fbdaca680426c081169798e75590cb380e",
-      "size": 197797,
-      "normalized_sha256": "60b21898ad00336dd94edf89b0cba2fbdaca680426c081169798e75590cb380e"
+      "sha256": "d0e42145b2389fb6ac0ab86a5b31a3205dbf4a18eb0fc3fda6e0a649ac4f148c",
+      "size": 199430,
+      "normalized_sha256": "d0e42145b2389fb6ac0ab86a5b31a3205dbf4a18eb0fc3fda6e0a649ac4f148c"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -287,9 +299,9 @@
     },
     "crates/cordis-abi/Cargo.toml": {
       "role": "index",
-      "sha256": "d3350ffcd6bdb393a1fc6e11a0f35f5ff0442d6e0fbc1fe809da4a524d684832",
-      "size": 403,
-      "normalized_sha256": "d3350ffcd6bdb393a1fc6e11a0f35f5ff0442d6e0fbc1fe809da4a524d684832"
+      "sha256": "236833be77e4f725a5bbe08191080c70450967063a8964ace3535773f0cd4686",
+      "size": 544,
+      "normalized_sha256": "236833be77e4f725a5bbe08191080c70450967063a8964ace3535773f0cd4686"
     },
     "crates/cordis-abi/src/ambient.rs": {
       "role": "index",
@@ -443,9 +455,9 @@
     },
     "crates/cordis-contract/Cargo.toml": {
       "role": "index",
-      "sha256": "35bf70de19f444ef2e837867b702335e9577a05b994f63d0242828f3aa710f33",
-      "size": 201,
-      "normalized_sha256": "35bf70de19f444ef2e837867b702335e9577a05b994f63d0242828f3aa710f33"
+      "sha256": "8bbac195c46cd34109ddf89f56ff4c994a602fe25969e8982e24808787fb2f8a",
+      "size": 423,
+      "normalized_sha256": "8bbac195c46cd34109ddf89f56ff4c994a602fe25969e8982e24808787fb2f8a"
     },
     "crates/cordis-contract/src/lib.rs": {
       "role": "index",
@@ -473,9 +485,9 @@
     },
     "crates/cordis-dev/src/main.rs": {
       "role": "index",
-      "sha256": "99d72095e01edd282abd9fc8350fe1fc751e16cb3d5fe40e4f7b2b66520558ad",
-      "size": 4680,
-      "normalized_sha256": "99d72095e01edd282abd9fc8350fe1fc751e16cb3d5fe40e4f7b2b66520558ad"
+      "sha256": "7d8e18fdf05960b040163e624a5155430bb927668703295c691c711cdec93ad5",
+      "size": 5263,
+      "normalized_sha256": "7d8e18fdf05960b040163e624a5155430bb927668703295c691c711cdec93ad5"
     },
     "crates/cordis-dev/src/pack/artifacts.rs": {
       "role": "index",
@@ -533,9 +545,9 @@
     },
     "crates/cordis-dev/src/scaffold.rs": {
       "role": "index",
-      "sha256": "9eb79e8ff45355c8e402af60856f878d8c98a45a1adcbcb886c70b431466c98b",
-      "size": 10330,
-      "normalized_sha256": "9eb79e8ff45355c8e402af60856f878d8c98a45a1adcbcb886c70b431466c98b"
+      "sha256": "88c08d46abd1cc532e68217041e428b9e06ff06780c7444abe93dda0db3927de",
+      "size": 11452,
+      "normalized_sha256": "88c08d46abd1cc532e68217041e428b9e06ff06780c7444abe93dda0db3927de"
     },
     "crates/cordis-dev/src/scaffold/http.rs": {
       "role": "index",
@@ -1337,9 +1349,9 @@
     },
     "crates/cordis-sdk-macros/Cargo.toml": {
       "role": "index",
-      "sha256": "cdb63f51a378b0091a75842d973a96a518e27907fb4f0b7c746fb116cd04f399",
-      "size": 306,
-      "normalized_sha256": "cdb63f51a378b0091a75842d973a96a518e27907fb4f0b7c746fb116cd04f399"
+      "sha256": "8a331398f2d95b7482b4a08152a8b78a374c2597ec7f712288a92fca91b45711",
+      "size": 547,
+      "normalized_sha256": "8a331398f2d95b7482b4a08152a8b78a374c2597ec7f712288a92fca91b45711"
     },
     "crates/cordis-sdk-macros/src/async_method.rs": {
       "role": "index",
@@ -1397,9 +1409,9 @@
     },
     "crates/cordis-sdk/Cargo.toml": {
       "role": "index",
-      "sha256": "1ca74890fe8bf4519e8305731dc9c5cef5ce6dcabbd810fa0a7ea54e3d96e196",
-      "size": 814,
-      "normalized_sha256": "1ca74890fe8bf4519e8305731dc9c5cef5ce6dcabbd810fa0a7ea54e3d96e196"
+      "sha256": "e6ac85337072c99bda1a30b3029d842d0b9fd72fe27659f1df6dab103658cba1",
+      "size": 1041,
+      "normalized_sha256": "e6ac85337072c99bda1a30b3029d842d0b9fd72fe27659f1df6dab103658cba1"
     },
     "crates/cordis-sdk/build.rs": {
       "role": "index",
@@ -1691,9 +1703,9 @@
     },
     "crates/cordis-types/Cargo.toml": {
       "role": "index",
-      "sha256": "168eb930dd5fc1d66a31c4600b6dd6e900641be3d106e5de8f048f9c47c90723",
-      "size": 251,
-      "normalized_sha256": "168eb930dd5fc1d66a31c4600b6dd6e900641be3d106e5de8f048f9c47c90723"
+      "sha256": "13375ad29f4a9757d5d20ae83634a9f75cda1abc2c0baff4e32ae88ab976b91f",
+      "size": 369,
+      "normalized_sha256": "13375ad29f4a9757d5d20ae83634a9f75cda1abc2c0baff4e32ae88ab976b91f"
     },
     "crates/cordis-types/src/context.rs": {
       "role": "index",
@@ -4673,6 +4685,18 @@
       "size": 86,
       "normalized_sha256": "2c388180d0d5476ed0d69975b382feaf709bb072d51a342add3030cfb3d1bdb2"
     },
+    "scripts/install.ps1": {
+      "role": "index",
+      "sha256": "a43cd8d0f485399423e6a858eb7789fb2d47995739595d630a76b2f21616e412",
+      "size": 4992,
+      "normalized_sha256": "a43cd8d0f485399423e6a858eb7789fb2d47995739595d630a76b2f21616e412"
+    },
+    "scripts/install.sh": {
+      "role": "index",
+      "sha256": "e5c8eaad884c3b0ba3240b09258457ffbea146c3dabdf6d10addf19fc81fc248",
+      "size": 5116,
+      "normalized_sha256": "e5c8eaad884c3b0ba3240b09258457ffbea146c3dabdf6d10addf19fc81fc248"
+    },
     "sdks/python/README.md": {
       "role": "index",
       "sha256": "337b68e12f10131560b9533e4c5190fa19d25d2c3f5673415aa800fb7302beba",
@@ -4747,9 +4771,9 @@
     },
     "sdks/python/pyproject.toml": {
       "role": "index",
-      "sha256": "b0e77b18ad95ae7aace842c18b57cce330a6e4282380dcbe9fb89ff57554c90e",
-      "size": 284,
-      "normalized_sha256": "b0e77b18ad95ae7aace842c18b57cce330a6e4282380dcbe9fb89ff57554c90e"
+      "sha256": "2cc94e74eeac0ec17a565d5420372caeb7e6ef5f4e690ba4b2f533874f749342",
+      "size": 799,
+      "normalized_sha256": "2cc94e74eeac0ec17a565d5420372caeb7e6ef5f4e690ba4b2f533874f749342"
     },
     "sdks/python/requirements.txt": {
       "role": "index",
@@ -4783,9 +4807,9 @@
     },
     "sdks/typescript/cordis-sdk/package.json": {
       "role": "index",
-      "sha256": "9644bae0fdaeed75207942ef13b871dfd24956f1de46e908c5cc65fdd619e09c",
-      "size": 337,
-      "normalized_sha256": "9644bae0fdaeed75207942ef13b871dfd24956f1de46e908c5cc65fdd619e09c"
+      "sha256": "fbf5406a43124f2cb2f6b3d6dd0e2327543212a58509f01899f026766e405542",
+      "size": 732,
+      "normalized_sha256": "fbf5406a43124f2cb2f6b3d6dd0e2327543212a58509f01899f026766e405542"
     },
     "sdks/typescript/cordis-sdk/src/bindings.ts": {
       "role": "index",
@@ -4891,9 +4915,9 @@
     },
     "sdks/typescript/cordis-web/package.json": {
       "role": "index",
-      "sha256": "7bceaf69c774a1b7f6b1a152c03a06d86ba997a101e888c87d6890f493e9daa8",
-      "size": 276,
-      "normalized_sha256": "7bceaf69c774a1b7f6b1a152c03a06d86ba997a101e888c87d6890f493e9daa8"
+      "sha256": "5af20baebb4df5f6c2a94d31e42d8d181d6ce46560a9e0dce93f6dd5101d045c",
+      "size": 668,
+      "normalized_sha256": "5af20baebb4df5f6c2a94d31e42d8d181d6ce46560a9e0dce93f6dd5101d045c"
     },
     "sdks/typescript/cordis-web/src/index.ts": {
       "role": "index",
@@ -5827,15 +5851,15 @@
     },
     "tools/release.py": {
       "role": "index",
-      "sha256": "654da11cd65c309e6527e3ae7f1b39270b9f7aa0381edc158fa9a38817494cd4",
-      "size": 6957,
-      "normalized_sha256": "654da11cd65c309e6527e3ae7f1b39270b9f7aa0381edc158fa9a38817494cd4"
+      "sha256": "1a60f29f7c56b68d3043f1394c664c51a77ab0d5054d5652340796b23d2bc7dd",
+      "size": 16294,
+      "normalized_sha256": "1a60f29f7c56b68d3043f1394c664c51a77ab0d5054d5652340796b23d2bc7dd"
     },
     "tools/release/README.md": {
       "role": "index",
-      "sha256": "a7d86f4b3aa37b2deda569fd306b9499313a69d87b25575bcaea3215e37f697d",
-      "size": 2669,
-      "normalized_sha256": "a7d86f4b3aa37b2deda569fd306b9499313a69d87b25575bcaea3215e37f697d"
+      "sha256": "fba3e870f7176170284ff18958e4f810c71b03f49104eadc811826aab953daa1",
+      "size": 2873,
+      "normalized_sha256": "fba3e870f7176170284ff18958e4f810c71b03f49104eadc811826aab953daa1"
     },
     "tools/release/cordis.toml": {
       "role": "index",
@@ -5872,6 +5896,12 @@
       "sha256": "09685aaeff6be7895609c54c7036ed0acd53df26d3b9d572a8473c587afa3236",
       "size": 3547,
       "normalized_sha256": "09685aaeff6be7895609c54c7036ed0acd53df26d3b9d572a8473c587afa3236"
+    },
+    "tools/tests/test_release.py": {
+      "role": "observe",
+      "sha256": "6967e224dfd39d058bbc7d9832f0c4a594ca8a9b86f59fecfac8e6ecfebab8e3",
+      "size": 6683,
+      "normalized_sha256": "6967e224dfd39d058bbc7d9832f0c4a594ca8a9b86f59fecfac8e6ecfebab8e3"
     },
     "tools/tests/test_verify_semantics.py": {
       "role": "observe",
