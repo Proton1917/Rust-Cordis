@@ -109,13 +109,13 @@ impl RegistryIndex {
                             plugin.name, entry.version
                         ));
                     }
-                    if let Some(filename) = &artifact.filename
-                        && !valid_filename(filename)
-                    {
-                        return Err(format!(
-                            "插件 {}@{} ({target}) 的 filename 非法：{filename}",
-                            plugin.name, entry.version
-                        ));
+                    if let Some(filename) = &artifact.filename {
+                        if !valid_filename(filename) {
+                            return Err(format!(
+                                "插件 {}@{} ({target}) 的 filename 非法：{filename}",
+                                plugin.name, entry.version
+                            ));
+                        }
                     }
                 }
             }

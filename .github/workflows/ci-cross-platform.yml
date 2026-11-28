@@ -63,15 +63,16 @@ jobs:
           cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Run Rust workspace unit tests
         run: cargo test --locked --workspace --lib -- --test-threads=2
-      - name: Build and test TypeScript SDK
+      - name: Build and test TypeScript SDK and JS compat host
         run: |
           npm ci --ignore-scripts --prefix sdks/typescript
           npm run build --prefix sdks/typescript
           node --test tests/typescript-sdk/terminal-ownership.mjs tests/typescript-sdk/queued-timeout.mjs tests/typescript-sdk/callback-admission.mjs tests/typescript-sdk/shared-budgets.mjs
+          node --test tests/compat-node/compat-semantics.test.mjs
       - name: Test Python SDK and release tooling
         run: |
           ${{ matrix.python }} -m pip install -r sdks/python/requirements.txt
-          ${{ matrix.python }} -m unittest discover -s tests/python-sdk -v
+          ${{ matrix.python }} -m unittest tests/python-sdk/test_budgets.py tests/python-sdk/test_callback_admission.py tests/python-sdk/test_cancellation.py -v
           ${{ matrix.python }} -m unittest discover -s tools/tests -p "test_release.py" -v
         env:
           PYTHONPATH: sdks/python

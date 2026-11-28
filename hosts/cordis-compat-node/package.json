@@ -1,0 +1,19 @@
+{
+  "name": "cordis-compat-node",
+  "version": "0.1.0",
+  "description": "ADR-0050 upstream JavaScript Cordis compatibility host bridging Node JS plugins into Rust-cordis over UP/1.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/cordis.mjs",
+    "./cordis": "./src/cordis.mjs",
+    "./bridge": "./src/bridge.mjs",
+    "./host": "./src/host.mjs"
+  },
+  "scripts": {
+    "test": "node --test ../../tests/compat-node/compat-semantics.test.mjs"
+  }
+}

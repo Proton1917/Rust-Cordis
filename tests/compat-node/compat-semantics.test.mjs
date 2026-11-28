@@ -1,0 +1,187 @@
+/**
+ * E3 C1 + C3 unit & upstream-behavior verification suite for `cordis-compat-node`.
+ * Tests authentic upstream JS Cordis semantics:
+ * - Context, Service inheritance, ctx.plugin, ctx.inject, ctx.provide, ctx.effect (strict LIFO)
+ * - Closures, Proxy property lookup, `this` binding
+ * - Synchronous `ctx.waterfall` with `next()` middleware chain
+ * - `ctx.isolate` and `ctx.intercept`
+ * - Upstream-style registry/timer extensions & decoupled harness-style module patterns
+ */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Context, Service } from "../../hosts/cordis-compat-node/src/cordis.mjs";
+
+test("C1: Service class, ctx.plugin, ctx.inject, and strict LIFO ctx.effect cleanup", async () => {
+    const events = [];
+
+    class DatabaseService extends Service {
+        static name = "database";
+        constructor(ctx, config) {
+            super(ctx, "database", true);
+            this.prefix = config?.prefix ?? "db:";
+            this.rows = new Map();
+            ctx.effect(() => {
+                events.push("db:effect-1-init");
+                return () => events.push("db:effect-1-dispose");
+            });
+            ctx.effect(() => {
+                events.push("db:effect-2-init");
+                return () => events.push("db:effect-2-dispose");
+            });
+        }
+        put(k, v) {
+            this.rows.set(this.prefix + k, v);
+        }
+        get(k) {
+            return this.rows.get(this.prefix + k);
+        }
+        stop() {
+            events.push("db:stop");
+        }
+    }
+
+    const consumerPlugin = {
+        name: "consumer",
+        inject: ["database"],
+        apply(ctx) {
+            ctx.database.put("hello", "world");
+            ctx.effect(() => {
+                events.push("consumer:effect-a-init");
+                return () => events.push("consumer:effect-a-dispose");
+            });
+            ctx.effect(() => {
+                events.push("consumer:effect-b-init");
+                return () => events.push("consumer:effect-b-dispose");
+            });
+        },
+    };
+
+    const root = new Context();
+    const consumerScope = root.plugin(consumerPlugin);
+    // Consumer is pending before database arrives
+    assert.deepEqual(events, []);
+
+    const dbScope = root.plugin(DatabaseService, { prefix: "ns:" });
+    assert.equal(root.database.get("hello"), "world");
+    assert.deepEqual(events, [
+        "db:effect-1-init",
+        "db:effect-2-init",
+        "consumer:effect-a-init",
+        "consumer:effect-b-init",
+    ]);
+
+    // Withdraw database -> service withdrawal unwinds consumer effects in strict LIFO FIRST,
+    // then database tears down its own resources in strict LIFO!
+    events.length = 0;
+    dbScope.dispose();
+    assert.equal(root.database, undefined);
+    assert.deepEqual(events, [
+        "consumer:effect-b-dispose",
+        "consumer:effect-a-dispose",
+        "db:effect-2-dispose",
+        "db:effect-1-dispose",
+        "db:stop",
+    ]);
+
+    consumerScope.dispose();
+});
+
+test("C3: Synchronous waterfall next() chain, closures, Proxy, and isolate/intercept", () => {
+    const root = new Context();
+    const trace = [];
+
+    // Closure-capturing synchronous waterfall middleware (authentic upstream JS Cordis behavior)
+    const multiplier = 2;
+    root.on("compute", (val, next) => {
+        trace.push("mw1:before");
+        const out = next(val + 1);
+        trace.push("mw1:after");
+        return out * multiplier;
+    });
+    root.on("compute", (val, next) => {
+        trace.push("mw2:before");
+        const out = next(val + 10);
+        trace.push("mw2:after");
+        return out;
+    });
+
+    const result = root.waterfall("compute", 5);
+    // ((5 + 1) + 10) * 2 = 32
+    assert.equal(result, 32);
+    assert.deepEqual(trace, ["mw1:before", "mw2:before", "mw2:after", "mw1:after"]);
+
+    // Isolation: same service name resolves to distinct providers in separate realms
+    root.provide("store", { label: "root-store" });
+    const isolated = root.isolate("store", "sandbox");
+    assert.equal(isolated.store, undefined);
+    isolated.provide("store", { label: "sandbox-store" });
+    assert.equal(root.store.label, "root-store");
+    assert.equal(isolated.store.label, "sandbox-store");
+
+    // Interception metadata merges from outer to inner and attaches to caller-aware services
+    const metaService = {
+        [Symbol.for("cordis.caller")](_ctx, meta) {
+            return { meta };
+        },
+    };
+    root.provide("tagged", metaService);
+    const derived = root.intercept("tagged", { tenant: "alpha", level: 1 }).intercept("tagged", { level: 2 });
+    assert.deepEqual(derived.tagged.meta, { tenant: "alpha", level: 2 });
+
+    root.dispose();
+});
+
+test("C3: Decoupled harness-style tool-registry + middleware module runs unmodified", () => {
+    // Representative decoupled module pattern from upstream Cordis / deepseek-harness:
+    // ToolRegistry Service + Policy Middleware Plugin + Consumer Tool Plugin.
+    class ToolRegistry extends Service {
+        static name = "tools";
+        constructor(ctx) {
+            super(ctx, "tools", true);
+            this._tools = new Map();
+        }
+        register(name, handler) {
+            this._tools.set(name, handler);
+            return this.ctx.effect(() => () => this._tools.delete(name));
+        }
+        invoke(name, input) {
+            const handler = this._tools.get(name);
+            if (!handler) throw new Error(`Tool not found: ${name}`);
+            return this.ctx.waterfall("tool/before-invoke", { name, input }, (req) => handler(req.input));
+        }
+        list() {
+            return [...this._tools.keys()];
+        }
+    }
+
+    function auditMiddleware(ctx) {
+        ctx.on("tool/before-invoke", (req, next) => {
+            const out = next({ ...req, input: req.input.trim() });
+            return `[audited:${req.name}] ${out}`;
+        });
+    }
+
+    const echoToolPlugin = {
+        name: "echo-tool",
+        inject: ["tools"],
+        apply(ctx) {
+            ctx.tools.register("echo", (text) => text.toUpperCase());
+        },
+    };
+
+    const root = new Context();
+    root.plugin(ToolRegistry);
+    root.plugin(auditMiddleware);
+    const toolScope = root.plugin(echoToolPlugin);
+
+    assert.deepEqual(root.tools.list(), ["echo"]);
+    assert.equal(root.tools.invoke("echo", "  hello cordis  "), "[audited:echo] HELLO CORDIS");
+
+    // Disposing the tool plugin automatically unregisters its tool via ctx.effect
+    toolScope.dispose();
+    assert.deepEqual(root.tools.list(), []);
+    assert.throws(() => root.tools.invoke("echo", "x"), /Tool not found/);
+
+    root.dispose();
+});
