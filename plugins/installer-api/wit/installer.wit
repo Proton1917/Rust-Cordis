@@ -1,0 +1,61 @@
+package cordis:installer@1.0.0;
+
+/// ```cordis
+/// name = "cordis.installer"
+/// ```
+interface installer {
+    record sync-summary {
+        sources: u32,
+        plugins: u32,
+        versions: u32,
+    }
+
+    record available-plugin {
+        name: string,
+        description: option<string>,
+        versions: list<string>,
+    }
+
+    record installed-record {
+        instance: string,
+        plugin: string,
+        version: string,
+        target: string,
+        sha256: string,
+        reference: string,
+        group: option<string>,
+    }
+
+    record install-request {
+        instance: string,
+        plugin: string,
+        version: option<string>,
+        group: option<string>,
+        config-json: option<string>,
+    }
+
+    record upgrade-request {
+        instance: string,
+        plugin: option<string>,
+        version: option<string>,
+    }
+
+    record install-outcome {
+        instance: string,
+        plugin: string,
+        version: string,
+        reference: string,
+        ticket: string,
+        state: string,
+        cached: bool,
+        error: option<string>,
+    }
+
+    sync: async func() -> result<sync-summary, string>;
+    list-available: func() -> result<list<available-plugin>, string>;
+    list-installed: func() -> result<list<installed-record>, string>;
+    install: async func(request: install-request) -> result<install-outcome, string>;
+    upgrade: async func(request: upgrade-request) -> result<install-outcome, string>;
+    rollback: async func(instance: string) -> result<install-outcome, string>;
+    uninstall: async func(instance: string) -> result<install-outcome, string>;
+}

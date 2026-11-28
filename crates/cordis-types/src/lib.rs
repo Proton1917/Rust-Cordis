@@ -2,8 +2,13 @@
 //! ADR-0028：运行时、宿主与 SDK 共用的接口数据，序列化形式由各接口版本定义。
 
 mod context;
+mod registry;
 mod verification;
 pub use context::{ContextOptions, Interception, Isolation};
+pub use registry::{
+    ArtifactKind, REGISTRY_SCHEMA_V1, RegistryArtifact, RegistryIndex, RegistryPlugin,
+    RegistryVersion, valid_filename, valid_plugin_name, valid_sha256_hex,
+};
 pub use verification::{ContractAssertion, ContractReport, VerificationReceipt, VerificationSuite};
 
 use serde::{Deserialize, Serialize};

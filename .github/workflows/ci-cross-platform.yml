@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   verify:
     name: ${{ matrix.name }}
@@ -21,17 +25,14 @@ jobs:
           - name: macOS arm64
             os: macos-15
             target: aarch64-apple-darwin
-            shell: bash
             python: python3
           - name: Linux x86_64
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            shell: bash
             python: python3
           - name: Windows x86_64 MSVC
             os: windows-latest
             target: x86_64-pc-windows-msvc
-            shell: pwsh
             python: python
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -45,7 +46,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
       - name: Install pinned Rust
-        shell: ${{ matrix.shell }}
         run: |
           rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
           rustup toolchain install 1.85.0 --profile minimal
@@ -58,21 +58,17 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check formatting and Clippy lints
-        shell: ${{ matrix.shell }}
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Run Rust workspace unit tests
-        shell: ${{ matrix.shell }}
         run: cargo test --locked --workspace --lib -- --test-threads=2
       - name: Build and test TypeScript SDK
-        shell: ${{ matrix.shell }}
         run: |
           npm ci --ignore-scripts --prefix sdks/typescript
           npm run build --prefix sdks/typescript
           node --test tests/typescript-sdk/terminal-ownership.mjs tests/typescript-sdk/queued-timeout.mjs tests/typescript-sdk/callback-admission.mjs tests/typescript-sdk/shared-budgets.mjs
       - name: Test Python SDK and release tooling
-        shell: ${{ matrix.shell }}
         run: |
           ${{ matrix.python }} -m pip install -r sdks/python/requirements.txt
           ${{ matrix.python }} -m unittest discover -s tests/python-sdk -v
@@ -80,11 +76,9 @@ jobs:
         env:
           PYTHONPATH: sdks/python
       - name: Build path-remapped release package and verify zero privacy leaks
-        shell: ${{ matrix.shell }}
         run: ${{ matrix.python }} tools/release.py ci-check --target ${{ matrix.target }}
       - name: Smoke test installed release binaries via installer script (Unix)
         if: matrix.os != 'windows-latest'
-        shell: bash
         run: |
           set -euo pipefail
           STAGE="$RUNNER_TEMP/cordis-install-test"

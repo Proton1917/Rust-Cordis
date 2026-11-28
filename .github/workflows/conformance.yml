@@ -93,6 +93,8 @@ jobs:
           PYTHONPATH=sdks/python python3 -m unittest tests/python-sdk/test_budgets.py tests/python-sdk/test_callback_admission.py tests/python-sdk/test_cancellation.py -v
       - name: Check formatting and Clippy lints
         run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Check persistence and crash recovery
