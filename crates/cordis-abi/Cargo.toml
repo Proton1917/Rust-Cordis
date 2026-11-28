@@ -4,8 +4,12 @@ description = "Stable C ABI and ownership wrappers for Cordis native plugins."
 version = "0.1.5"
 edition = "2024"
 rust-version = "1.85"
-publish.workspace = true
+publish = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["cordis", "plugin", "abi", "ffi"]
+categories = ["api-bindings", "development-tools"]
 
 [features]
 test-support = []

@@ -18,9 +18,16 @@ const PLUGIN_MANIFEST: &str =
     include_str!("../../../skills/cordis-first-principles/templates/plugin.toml");
 const WATCH: &str = include_str!("../../../plugins/watch/src/lib.rs");
 
+#[derive(Clone, Copy)]
+pub enum SdkSource<'a> {
+    Path(&'a Path),
+    GitRevision,
+    Registry,
+}
+
 /// DOC-15 §12.1：目标目录由本次命令创建，固定 SDK 来源供全部插件共用。
-pub fn project(path: &Path, sdk_path: Option<&Path>) -> Result<()> {
-    let sdk = sdk_dependency(sdk_path)?;
+pub fn project(path: &Path, source: SdkSource<'_>) -> Result<()> {
+    let sdk = sdk_dependency(source)?;
     let workspace = workspace(sdk)?;
     prepare_directory(path)?;
     for directory in ["interfaces", "contracts", "plugins"] {
@@ -148,21 +155,22 @@ fn write_crate_at(
     write_new(&directory.join("src/lib.rs"), source)
 }
 
-fn sdk_dependency(path: Option<&Path>) -> Result<Value> {
+fn sdk_dependency(source: SdkSource<'_>) -> Result<Value> {
     let mut dependency = Table::new();
     let sdk: Table = toml::from_str(include_str!("../../cordis-sdk/Cargo.toml"))?;
     dependency.insert("version".into(), sdk["package"]["version"].clone());
-    match path {
-        Some(path) => {
+    match source {
+        SdkSource::Path(path) => {
             dependency.insert(
                 "path".into(),
                 Value::String(path.canonicalize()?.to_string_lossy().into_owned()),
             );
         }
-        None => {
+        SdkSource::GitRevision => {
             dependency.insert("git".into(), Value::String(REPOSITORY.into()));
             dependency.insert("rev".into(), Value::String(SDK_REVISION.into()));
         }
+        SdkSource::Registry => {}
     }
     Ok(Value::Table(dependency))
 }
@@ -250,7 +258,11 @@ mod tests {
         let case = cordis_testkit::cleanup::TestGuard::for_package(crate_dir, "plugin-name");
         let project_dir = case.directory("name-regression");
         fs::create_dir_all(project_dir.parent().unwrap()).unwrap();
-        project(&project_dir, Some(&crate_dir.join("../cordis-sdk"))).unwrap();
+        project(
+            &project_dir,
+            SdkSource::Path(&crate_dir.join("../cordis-sdk")),
+        )
+        .unwrap();
         let configuration = fs::read(project_dir.join("cordis.toml")).unwrap();
         for name in ["hello_world", "MyPlugin"] {
             assert!(
@@ -263,6 +275,25 @@ mod tests {
                 configuration
             );
         }
+        case.success();
+    }
+
+    #[test]
+    fn registry_sdk_source_emits_version_without_git_or_path() {
+        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let case = cordis_testkit::cleanup::TestGuard::for_package(crate_dir, "sdk-registry");
+        let project_dir = case.directory("registry-scaffold");
+        fs::create_dir_all(project_dir.parent().unwrap()).unwrap();
+        project(&project_dir, SdkSource::Registry).unwrap();
+        let manifest: Table =
+            toml::from_str(&fs::read_to_string(project_dir.join("Cargo.toml")).unwrap()).unwrap();
+        let sdk = manifest["workspace"]["dependencies"]["cordis-sdk"]
+            .as_table()
+            .expect("cordis-sdk 依赖表");
+        assert!(sdk.contains_key("version"));
+        assert!(!sdk.contains_key("git"));
+        assert!(!sdk.contains_key("rev"));
+        assert!(!sdk.contains_key("path"));
         case.success();
     }
 }

@@ -1,11 +1,20 @@
 {
   "name": "cordis-sdk",
   "version": "0.2.3",
-  "private": true,
+  "description": "TypeScript/Node UP/1 process plugin SDK for the Rust-cordis runtime.",
+  "license": "MIT",
+  "homepage": "https://github.com/Proton1917/Rust-Cordis",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Proton1917/Rust-Cordis.git",
+    "directory": "sdks/typescript/cordis-sdk"
+  },
+  "keywords": ["cordis", "plugin", "sdk", "up1", "components"],
   "type": "module",
   "engines": {"node": ">=22"},
   "exports": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "files": ["dist", "README.md"],
   "scripts": {"build": "node build.mjs"},
   "dependencies": {"cbor-x": "1.6.0"},
   "devDependencies": {"@types/node": "22.15.30", "typescript": "5.9.3"}

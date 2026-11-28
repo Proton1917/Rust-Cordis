@@ -8,6 +8,21 @@ version = "0.1.4"
 requires-python = ">=3.11"
 dependencies = ["cbor2==5.6.5"]
 description = "Cordis UP/1 Python plugin SDK"
+readme = "README.md"
+license = { text = "MIT" }
+keywords = ["cordis", "plugin", "sdk", "up1", "components"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+
+[project.urls]
+Homepage = "https://github.com/Proton1917/Rust-Cordis"
+Repository = "https://github.com/Proton1917/Rust-Cordis"
 
 [tool.setuptools]
 packages = ["cordis_sdk"]

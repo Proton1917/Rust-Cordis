@@ -47,6 +47,8 @@ edition = "2024"
 rust-version = "1.96"
 publish = false
 license = "MIT"
+repository = "https://github.com/Proton1917/Rust-Cordis"
+homepage = "https://github.com/Proton1917/Rust-Cordis"
 
 [workspace.dependencies]
 slotmap = "=1.1.1"
@@ -65,18 +67,18 @@ semver = "=1.0.28"
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 cordis = { path = "crates/cordis" }
 cordis-testkit = { path = "crates/cordis-testkit" }
-cordis-abi = { path = "crates/cordis-abi" }
-cordis-sdk = { path = "crates/cordis-sdk" }
-cordis-sdk-macros = { path = "crates/cordis-sdk-macros" }
+cordis-abi = { version = "0.1.5", path = "crates/cordis-abi" }
+cordis-sdk = { version = "0.3.0", path = "crates/cordis-sdk" }
+cordis-sdk-macros = { version = "0.1.3", path = "crates/cordis-sdk-macros" }
 cordis-up = { path = "crates/cordis-up" }
-cordis-types = { path = "crates/cordis-types" }
+cordis-types = { version = "0.1.3", path = "crates/cordis-types" }
 cordis-artifact = { path = "crates/cordis-artifact" }
 cordis-process = { path = "crates/cordis-process" }
 cordis-supervisor = { path = "crates/cordis-supervisor" }
 cordis-routing = { path = "crates/cordis-routing" }
 cordis-channels = { path = "crates/cordis-channels" }
 cordis-web-deployment = { path = "crates/cordis-web-deployment" }
-cordis-contract = { path = "crates/cordis-contract" }
+cordis-contract = { version = "0.1.0", path = "crates/cordis-contract" }
 cordis-idl = { path = "crates/cordis-idl" }
 kv-api = { path = "plugins/kv-api" }
 kv-mem-component = { path = "plugins/kv-mem-component" }

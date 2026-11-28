@@ -1,10 +1,15 @@
 [package]
 name = "cordis-contract"
+description = "Contract verification suite helpers for Cordis native plugins."
 version.workspace = true
 edition.workspace = true
 rust-version = "1.85"
-publish.workspace = true
+publish = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["cordis", "plugin", "contract", "testing"]
+categories = ["development-tools::testing"]
 
 [dependencies]
 cordis-sdk.workspace = true

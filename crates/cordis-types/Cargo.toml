@@ -5,7 +5,11 @@ version = "0.1.3"
 edition.workspace = true
 rust-version = "1.85"
 license.workspace = true
-publish.workspace = true
+publish = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["cordis", "plugin", "types"]
+categories = ["data-structures"]
 
 [dependencies]
 serde.workspace = true

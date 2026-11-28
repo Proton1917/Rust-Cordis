@@ -1,10 +1,15 @@
 [package]
 name = "cordis-sdk"
+description = "Rust native plugin SDK for the Cordis composable component runtime."
 version = "0.3.0"
 edition.workspace = true
 rust-version = "1.85"
-publish.workspace = true
+publish = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["cordis", "plugin", "sdk", "components"]
+categories = ["api-bindings", "asynchronous"]
 
 [dependencies]
 cordis-abi.workspace = true

@@ -43,8 +43,11 @@ enum Action {
 struct NewProject {
     path: PathBuf,
     /// 使用本机 SDK 源码。
-    #[arg(long)]
+    #[arg(long, conflicts_with = "sdk_registry")]
     sdk_path: Option<PathBuf>,
+    /// 使用 crates.io 已发布的 SDK 版本（不附加 git 与 rev 字段）。
+    #[arg(long)]
+    sdk_registry: bool,
 }
 
 #[derive(Args)]
@@ -83,7 +86,17 @@ async fn main() -> ExitCode {
 async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Action::New(options) => {
-            scaffold::project(&options.path, options.sdk_path.as_deref())?;
+            let source = if let Some(path) = options.sdk_path.as_deref() {
+                scaffold::SdkSource::Path(path)
+            } else if options.sdk_registry
+                || std::env::var("CORDIS_SDK_SOURCE")
+                    .is_ok_and(|value| value.eq_ignore_ascii_case("registry"))
+            {
+                scaffold::SdkSource::Registry
+            } else {
+                scaffold::SdkSource::GitRevision
+            };
+            scaffold::project(&options.path, source)?;
             println!("已创建项目 {}", options.path.display());
             println!("进入项目后运行 cargo build --target-dir target，再运行 cordis run。");
         }
