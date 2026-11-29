@@ -392,6 +392,10 @@ async def run_scenario(ctx):
         result["installed_after_rollback"] = await inst.invoke("cordis.installer@1.0", "list_installed", [])
         result["keeper_rev_after_rollback"] = keeper_rev(snap4)
 
+        result["explicit_rollback"] = await inst.invoke("cordis.installer@1.0", "rollback", ["remote-demo"])
+        result["restored_instance"] = find_inst(await rt.invoke("cordis.runtime@1.3", "snapshot", []), "remote-demo")
+        result["installed_after_explicit"] = await inst.invoke("cordis.installer@1.0", "list_installed", [])
+
         # Step 5: uninstall
         out_rm = await inst.invoke("cordis.installer@1.0", "uninstall", ["remote-demo"])
         result["uninstall"] = out_rm
@@ -519,6 +523,17 @@ run("driver", [Component(
         "自动回滚后应恢复至 v2 已确认引用"
     );
     assert_eq!(report["installed_after_rollback"][0]["version"], "2.0.0");
+    let original = report["install_v1"]["reference"].as_str().unwrap();
+    assert_eq!(report["explicit_rollback"]["state"], "succeeded");
+    assert_eq!(report["explicit_rollback"]["version"], "1.0.0");
+    for actual in [
+        &report["explicit_rollback"],
+        &report["restored_instance"],
+        &report["installed_after_explicit"][0],
+    ] {
+        assert_eq!(actual["reference"].as_str(), Some(original));
+    }
+    assert_eq!(report["installed_after_explicit"][0]["version"], "1.0.0");
 
     assert_eq!(report["uninstall"]["state"], "succeeded");
     assert!(report["after_uninstall"].is_null());

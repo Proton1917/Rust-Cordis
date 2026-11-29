@@ -11,6 +11,7 @@ use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use cordis_sdk::{builtin::DataDir, caller as parse_caller, prelude::*};
@@ -129,8 +130,12 @@ impl Mcp for ScopedMcp {
     }
 
     async fn unregister_tool(&self, id: u64) -> Result<()> {
-        self.owned_ids.lock().unwrap().retain(|item| *item != id);
-        self.registry.unregister(id);
+        let mut owned = self.owned_ids.lock().unwrap();
+        if let Some(index) = owned.iter().position(|entry| *entry == id) {
+            owned.swap_remove(index);
+            drop(owned);
+            self.registry.unregister(id);
+        }
         Ok(())
     }
 
@@ -156,11 +161,17 @@ struct HttpState {
 #[derive(Deserialize)]
 struct JsonRpcRequest {
     jsonrpc: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "request_id")]
     id: Option<Value>,
     method: String,
     #[serde(default)]
     params: Value,
+}
+
+fn request_id<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<Option<Value>, D::Error> {
+    Value::deserialize(input).map(Some)
 }
 
 #[derive(Serialize)]
@@ -203,15 +214,19 @@ async fn handle_health(State(state): State<HttpState>) -> Json<Value> {
     }))
 }
 
-async fn handle_mcp(
-    State(state): State<HttpState>,
-    Json(req): Json<JsonRpcRequest>,
-) -> (StatusCode, Json<JsonRpcResponse>) {
+async fn handle_mcp(State(state): State<HttpState>, Json(req): Json<JsonRpcRequest>) -> Response {
     if req.jsonrpc != "2.0" {
         return (
             StatusCode::OK,
             Json(JsonRpcResponse::err(req.id, -32600, "jsonrpc must be 2.0")),
-        );
+        )
+            .into_response();
+    }
+    if req.id.is_none() {
+        return StatusCode::ACCEPTED.into_response();
+    }
+    if req.id == Some(Value::Null) {
+        return Json(JsonRpcResponse::err(req.id, -32600, "null request id")).into_response();
     }
     let response = match req.method.as_str() {
         "initialize" => JsonRpcResponse::ok(
@@ -227,7 +242,6 @@ async fn handle_mcp(
                 }
             }),
         ),
-        "notifications/initialized" => JsonRpcResponse::ok(req.id, json!({})),
         "ping" => JsonRpcResponse::ok(req.id, json!({})),
         "tools/list" => {
             let tools: Vec<Value> = state
@@ -251,7 +265,8 @@ async fn handle_mcp(
                 return (
                     StatusCode::OK,
                     Json(JsonRpcResponse::err(req.id, -32602, "missing params.name")),
-                );
+                )
+                    .into_response();
             };
             let arguments = req
                 .params
@@ -287,7 +302,7 @@ async fn handle_mcp(
         }
         other => JsonRpcResponse::err(req.id, -32601, format!("method not found: {other}")),
     };
-    (StatusCode::OK, Json(response))
+    Json(response).into_response()
 }
 
 pub struct McpServerComponent;
