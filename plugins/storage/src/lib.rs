@@ -35,17 +35,14 @@ impl StorageEngine {
         let staged = self.file_path.with_extension("pending");
         let mut file = fs::File::create(&staged)
             .map_err(|e| Error::new(1, format!("创建存储暂存文件失败：{e}")))?;
-        file.write_all(&bytes)
-            .map_err(|e| Error::new(1, format!("写入存储暂存文件失败：{e}")))?;
-        file.sync_all()
-            .map_err(|e| Error::new(1, format!("刷盘存储暂存文件失败：{e}")))?;
+        let written = file.write_all(&bytes).and_then(|()| file.sync_all());
         drop(file);
-        #[cfg(windows)]
-        if self.file_path.exists() {
-            let _ = fs::remove_file(&self.file_path);
-        }
-        fs::rename(&staged, &self.file_path)
-            .map_err(|e| Error::new(1, format!("原子提交存储文件失败：{e}")))
+        written
+            .and_then(|()| fs::rename(&staged, &self.file_path))
+            .map_err(|e| {
+                let _ = fs::remove_file(&staged);
+                Error::new(1, format!("提交存储文件失败：{e}"))
+            })
     }
 
     fn get_in(&self, namespace: &str, key: &str) -> Result<Option<Vec<u8>>> {
@@ -58,34 +55,33 @@ impl StorageEngine {
     }
 
     fn put_in(&self, namespace: &str, key: &str, value: Vec<u8>) -> Result<()> {
-        let snapshot = {
-            let mut guard = self.state.lock().unwrap();
-            self.frozen.check()?;
-            guard
-                .namespaces
-                .entry(namespace.to_owned())
-                .or_default()
-                .insert(key.to_owned(), value.into());
-            guard.clone()
-        };
-        self.persist(&snapshot)
+        self.update(namespace, key, Some(value)).map(|_| ())
     }
 
     fn delete_in(&self, namespace: &str, key: &str) -> Result<bool> {
-        let (removed, snapshot) = {
-            let mut guard = self.state.lock().unwrap();
-            self.frozen.check()?;
-            let removed = guard
-                .namespaces
-                .get_mut(namespace)
-                .and_then(|ns| ns.remove(key))
-                .is_some();
-            (removed, removed.then(|| guard.clone()))
-        };
-        if let Some(snapshot) = snapshot {
-            self.persist(&snapshot)?;
+        self.update(namespace, key, None)
+    }
+
+    fn update(&self, namespace: &str, key: &str, value: Option<Vec<u8>>) -> Result<bool> {
+        let mut current = self.state.lock().unwrap();
+        self.frozen.check()?;
+        let mut next = current.clone();
+        if let Some(value) = value {
+            next.namespaces
+                .entry(namespace.to_owned())
+                .or_default()
+                .insert(key.to_owned(), value.into());
+        } else if next
+            .namespaces
+            .get_mut(namespace)
+            .and_then(|ns| ns.remove(key))
+            .is_none()
+        {
+            return Ok(false);
         }
-        Ok(removed)
+        self.persist(&next)?;
+        *current = next;
+        Ok(true)
     }
 
     fn list_in(&self, namespace: &str, prefix: &str) -> Result<Vec<String>> {
@@ -143,10 +139,13 @@ fn caller_namespace(meta: &cordis_sdk::CborValue) -> Option<String> {
     }
 }
 
-fn load_snapshot(path: &Path) -> Result<StorageSnapshot> {
+fn load_snapshot(
+    path: &Path,
+    bootstrap: impl FnOnce() -> Result<StorageSnapshot>,
+) -> Result<StorageSnapshot> {
     match fs::read(path) {
         Ok(bytes) => cordis_sdk::decode(&bytes),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(StorageSnapshot::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => bootstrap(),
         Err(e) => Err(Error::new(1, format!("读取持久化存储失败：{e}"))),
     }
 }
@@ -174,13 +173,13 @@ impl Component for StorageComponent {
         fs::create_dir_all(&data_dir)
             .map_err(|e| Error::new(1, format!("创建存储数据目录失败：{e}")))?;
         let file_path = data_dir.join("storage.cbor");
-        let snapshot = match ctx.inherited_state()? {
+        let snapshot = load_snapshot(&file_path, || match ctx.inherited_state()? {
             Some(blob) if blob.schema() == "storage.state" && blob.version() == 1 => {
-                blob.decode::<StorageSnapshot>()?
+                blob.decode::<StorageSnapshot>()
             }
-            Some(_) => return Err(Error::new(2, "storage 需要 storage.state 版本 1")),
-            None => load_snapshot(&file_path)?,
-        };
+            Some(_) => Err(Error::new(2, "storage 需要 storage.state 版本 1")),
+            None => Ok(StorageSnapshot::default()),
+        })?;
         let frozen = Frozen::new();
         let engine = Arc::new(StorageEngine {
             state: Mutex::new(snapshot),
@@ -234,6 +233,22 @@ mod tests {
         engine
             .put_in("instance:plugin-a", "secret-key", b"alpha".to_vec())
             .unwrap();
+        let pending = file.with_extension("pending");
+        fs::create_dir(&pending).unwrap();
+        assert!(
+            engine
+                .put_in("instance:plugin-a", "secret-key", b"rejected".to_vec())
+                .is_err()
+        );
+        assert_eq!(
+            engine
+                .get_in("instance:plugin-a", "secret-key")
+                .unwrap()
+                .unwrap(),
+            b"alpha"
+        );
+        assert!(engine.delete_in("instance:plugin-a", "secret-key").is_err());
+        fs::remove_dir(pending).unwrap();
         engine
             .put_in("instance:plugin-b", "secret-key", b"beta".to_vec())
             .unwrap();
@@ -252,14 +267,26 @@ mod tests {
         );
 
         // Unauthenticated caller fails closed with code 9
+        let engine = Arc::new(engine);
+        std::thread::scope(|scope| {
+            for key in ["first", "second"] {
+                let engine = &engine;
+                scope.spawn(move || {
+                    engine
+                        .put_in("parallel", key, key.as_bytes().to_vec())
+                        .unwrap()
+                });
+            }
+        });
         let anon = ScopedStorage {
-            engine: Arc::new(engine),
+            engine,
             namespace: None,
         };
         assert_eq!(anon.get("secret-key").unwrap_err().code(), 9);
 
         // Persisted snapshot survives reload
-        let reloaded = load_snapshot(&file).unwrap();
+        let reloaded = load_snapshot(&file, || Ok(StorageSnapshot::default())).unwrap();
+        assert_eq!(reloaded.namespaces["parallel"].len(), 2);
         assert_eq!(
             reloaded.namespaces["instance:plugin-a"]["secret-key"].0,
             b"alpha"

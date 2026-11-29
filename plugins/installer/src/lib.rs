@@ -9,7 +9,7 @@ mod cache;
 mod fetch;
 
 use cordis_sdk::{
-    builtin::{BatchOutcome, DataDir, Manage},
+    builtin::{BatchOutcome, DataDir, Manage, Runtime, RuntimeSnapshot},
     prelude::*,
 };
 use cordis_types::{RegistryArtifact, RegistryIndex, RegistryVersion};
@@ -20,7 +20,7 @@ use installer_api::{
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -98,7 +98,12 @@ impl Default for RegistryIndexRecord {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct InstallerState {
     registries: Vec<CachedRegistry>,
-    installed: BTreeMap<String, InstalledRecord>,
+    // 磁盘保留来源元数据；活动版本由核心快照中的实例引用决定。
+    #[serde(default)]
+    sources: BTreeMap<String, BTreeMap<String, InstalledRecord>>,
+    // 旧格式只保存当前版本，较早引用的仓库标签和摘要已不可恢复。
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    legacy: BTreeSet<String>,
 }
 
 struct ResolvedArtifact {
@@ -113,6 +118,7 @@ struct ResolvedArtifact {
 struct InstallerService {
     context: Context,
     manage: Service<dyn Manage>,
+    runtime: Service<dyn Runtime>,
     config: Config,
     target: String,
     data_dir: PathBuf,
@@ -121,10 +127,93 @@ struct InstallerService {
 }
 
 impl InstallerService {
-    fn persist(&self, snapshot: &InstallerState) -> Result<()> {
-        cache::atomic_write_json(&self.state_path, snapshot)
+    fn update_state(&self, edit: impl FnOnce(&mut InstallerState)) -> Result<()> {
+        let mut state = self.state.lock().unwrap();
+        let mut next = state.clone();
+        edit(&mut next);
+        cache::atomic_write_json(&self.state_path, &next)?;
+        *state = next;
+        Ok(())
     }
 
+    fn remember(
+        &self,
+        instance: &str,
+        resolved: &ResolvedArtifact,
+        reference: &str,
+    ) -> Result<InstalledRecord> {
+        let mut current = self.state.lock().unwrap();
+        if let Some(record) = current
+            .sources
+            .get(instance)
+            .and_then(|records| records.get(reference))
+        {
+            return Ok(record.clone());
+        }
+        let record = InstalledRecord {
+            instance: instance.to_owned(),
+            plugin: resolved.plugin.clone(),
+            version: resolved.version.clone(),
+            target: resolved.target.clone(),
+            sha256: resolved.artifact.sha256.clone(),
+            reference: reference.to_owned(),
+            group: None,
+        };
+        let mut next = current.clone();
+        next.sources
+            .entry(instance.to_owned())
+            .or_default()
+            .insert(reference.to_owned(), record.clone());
+        cache::atomic_write_json(&self.state_path, &next)?;
+        *current = next;
+        Ok(record)
+    }
+
+    fn installed(&self, snapshot: &RuntimeSnapshot) -> BTreeMap<String, InstalledRecord> {
+        self.state.lock().unwrap().installed(snapshot)
+    }
+}
+
+impl InstallerState {
+    fn installed(&self, snapshot: &RuntimeSnapshot) -> BTreeMap<String, InstalledRecord> {
+        snapshot
+            .instances
+            .iter()
+            .filter(|instance| instance.page_of.is_none())
+            .filter_map(|instance| {
+                let reference = instance.reference.as_ref()?;
+                let origins = self.sources.get(&instance.name)?;
+                let known = origins
+                    .get(reference)
+                    .or_else(|| self.sources.values().find_map(|s| s.get(reference)));
+                let mut record = match known {
+                    Some(record) => record.clone(),
+                    None if self.legacy.contains(&instance.name) => {
+                        let pkg = snapshot
+                            .available_plugins
+                            .iter()
+                            .find(|p| &p.reference == reference)?;
+                        InstalledRecord {
+                            instance: instance.name.clone(),
+                            reference: reference.clone(),
+                            plugin: pkg.name.clone(),
+                            version: pkg.version.clone(),
+                            target: String::new(),
+                            sha256: String::new(),
+                            group: None,
+                        }
+                    }
+                    None => return None,
+                };
+                record.instance.clone_from(&instance.name);
+                record.group = (!instance.group.is_empty()).then(|| instance.group.clone());
+                Some((instance.name.clone(), record))
+            })
+            .collect()
+    }
+}
+
+impl InstallerService {
     fn resolve_artifact(&self, plugin: &str, version: Option<&str>) -> Result<ResolvedArtifact> {
         let guard = self.state.lock().unwrap();
         for cached in &guard.registries {
@@ -198,21 +287,29 @@ impl InstallerService {
         Ok(())
     }
 
-    async fn fetch_and_verify(&self, resolved: &ResolvedArtifact) -> Result<(PathBuf, bool)> {
-        if let Some(cached_path) = cache::try_cached_source(&self.data_dir, &resolved.artifact)? {
-            return Ok((cached_path, true));
-        }
-        let candidates = fetch::resolve_candidates(
-            &resolved.artifact.url,
-            resolved.index_base.as_deref(),
-            &resolved.mirrors,
-        );
-        let timeout = Duration::from_millis(self.config.download_timeout_ms);
-        let (_source_url, bytes) =
-            fetch::fetch_with_fallback(&candidates, timeout, self.config.max_artifact_bytes)
+    async fn install_source(&self, resolved: &ResolvedArtifact) -> Result<(String, bool)> {
+        let cached_source = cache::try_cached_source(&self.data_dir, &resolved.artifact)?;
+        let cached = cached_source.is_some();
+        let source = match cached_source {
+            Some(source) => source,
+            None => {
+                let candidates = fetch::resolve_candidates(
+                    &resolved.artifact.url,
+                    resolved.index_base.as_deref(),
+                    &resolved.mirrors,
+                );
+                let timeout = Duration::from_millis(self.config.download_timeout_ms);
+                let (_source_url, bytes) = fetch::fetch_with_fallback(
+                    &candidates,
+                    timeout,
+                    self.config.max_artifact_bytes,
+                )
                 .await?;
-        let local_path = cache::verify_and_store(&self.data_dir, &resolved.artifact, &bytes)?;
-        Ok((local_path, false))
+                cache::verify_and_store(&self.data_dir, &resolved.artifact, &bytes)?
+            }
+        };
+        let reference = self.manage.install(&source.path.to_string_lossy()).await?;
+        Ok((reference, cached))
     }
 
     async fn wait_ticket(&self, ticket_id: &str) -> Result<BatchOutcome> {
@@ -309,14 +406,10 @@ impl Installer for InstallerService {
                 index: RegistryIndexRecord { index },
             });
         }
-        let snapshot = {
-            let mut state = self.state.lock().unwrap();
-            state.registries = refreshed;
-            state.clone()
-        };
-        self.persist(&snapshot)?;
+        let sources = refreshed.len() as u32;
+        self.update_state(|state| state.registries = refreshed)?;
         Ok(SyncSummary {
-            sources: snapshot.registries.len() as u32,
+            sources,
             plugins: total_plugins,
             versions: total_versions,
         })
@@ -350,13 +443,14 @@ impl Installer for InstallerService {
     }
 
     fn list_installed(&self) -> Result<Vec<InstalledRecord>> {
-        let state = self.state.lock().unwrap();
-        Ok(state.installed.values().cloned().collect())
+        Ok(self
+            .installed(&self.runtime.snapshot()?)
+            .into_values()
+            .collect())
     }
 
     async fn install(&self, request: InstallRequest) -> Result<InstallOutcome> {
         let resolved = self.resolve_artifact(&request.plugin, request.version.as_deref())?;
-        let (local_path, cached) = self.fetch_and_verify(&resolved).await?;
         let config_cbor = match &request.config_json {
             Some(raw) if !raw.trim().is_empty() => {
                 let parsed: serde_json::Value = serde_json::from_str(raw)
@@ -366,7 +460,8 @@ impl Installer for InstallerService {
             _ => cordis_sdk::CborValue::Map(Vec::new()),
         };
 
-        let reference = self.manage.install(&local_path.to_string_lossy()).await?;
+        let (reference, cached) = self.install_source(&resolved).await?;
+        let origin = self.remember(&request.instance, &resolved, &reference)?;
         let ticket = self
             .manage
             .add(
@@ -377,32 +472,10 @@ impl Installer for InstallerService {
             )
             .await?;
         let outcome = self.wait_ticket(&ticket.id).await?;
-        if matches!(
-            outcome.state.as_str(),
-            "succeeded" | "committed_with_cleanup"
-        ) {
-            let snapshot = {
-                let mut state = self.state.lock().unwrap();
-                state.installed.insert(
-                    request.instance.clone(),
-                    InstalledRecord {
-                        instance: request.instance.clone(),
-                        plugin: resolved.plugin.clone(),
-                        version: resolved.version.clone(),
-                        target: resolved.target.clone(),
-                        sha256: resolved.artifact.sha256.clone(),
-                        reference: reference.clone(),
-                        group: request.group.clone(),
-                    },
-                );
-                state.clone()
-            };
-            self.persist(&snapshot)?;
-        }
         Ok(InstallOutcome {
             instance: request.instance,
-            plugin: resolved.plugin,
-            version: resolved.version,
+            plugin: origin.plugin,
+            version: origin.version,
             reference,
             ticket: ticket.id,
             state: outcome.state,
@@ -412,60 +485,33 @@ impl Installer for InstallerService {
     }
 
     async fn upgrade(&self, request: UpgradeRequest) -> Result<InstallOutcome> {
+        let current = self
+            .installed(&self.runtime.snapshot()?)
+            .remove(&request.instance);
         let plugin_name = match request.plugin {
             Some(name) => name,
-            None => {
-                let state = self.state.lock().unwrap();
-                state
-                    .installed
-                    .get(&request.instance)
-                    .map(|record| record.plugin.clone())
-                    .ok_or_else(|| {
-                        Error::new(
-                            3,
-                            format!(
-                                "实例 {} 未由 installer 登记且未指定 plugin 名称",
-                                request.instance
-                            ),
-                        )
-                    })?
-            }
+            None => current
+                .as_ref()
+                .map(|record| record.plugin.clone())
+                .ok_or_else(|| {
+                    Error::new(
+                        3,
+                        format!(
+                            "实例 {} 未由 installer 登记且未指定 plugin 名称",
+                            request.instance
+                        ),
+                    )
+                })?,
         };
         let resolved = self.resolve_artifact(&plugin_name, request.version.as_deref())?;
-        let (local_path, cached) = self.fetch_and_verify(&resolved).await?;
-        let reference = self.manage.install(&local_path.to_string_lossy()).await?;
+        let (reference, cached) = self.install_source(&resolved).await?;
+        let origin = self.remember(&request.instance, &resolved, &reference)?;
         let ticket = self.manage.replace(&request.instance, &reference).await?;
         let outcome = self.wait_ticket(&ticket.id).await?;
-        if matches!(
-            outcome.state.as_str(),
-            "succeeded" | "committed_with_cleanup"
-        ) {
-            let snapshot = {
-                let mut state = self.state.lock().unwrap();
-                let previous_group = state
-                    .installed
-                    .get(&request.instance)
-                    .and_then(|r| r.group.clone());
-                state.installed.insert(
-                    request.instance.clone(),
-                    InstalledRecord {
-                        instance: request.instance.clone(),
-                        plugin: resolved.plugin.clone(),
-                        version: resolved.version.clone(),
-                        target: resolved.target.clone(),
-                        sha256: resolved.artifact.sha256.clone(),
-                        reference: reference.clone(),
-                        group: previous_group,
-                    },
-                );
-                state.clone()
-            };
-            self.persist(&snapshot)?;
-        }
         Ok(InstallOutcome {
             instance: request.instance,
-            plugin: resolved.plugin,
-            version: resolved.version,
+            plugin: origin.plugin,
+            version: origin.version,
             reference,
             ticket: ticket.id,
             state: outcome.state,
@@ -477,21 +523,31 @@ impl Installer for InstallerService {
     async fn rollback(&self, instance: &str) -> Result<InstallOutcome> {
         let ticket = self.manage.rollback(instance).await?;
         let outcome = self.wait_ticket(&ticket.id).await?;
-        let current = self.state.lock().unwrap().installed.get(instance).cloned();
+        let snapshot = self.runtime.snapshot()?;
+        let current = self.installed(&snapshot).remove(instance);
+        let reference = snapshot
+            .instances
+            .iter()
+            .find(|i| i.name == instance && i.page_of.is_none())
+            .and_then(|i| i.reference.clone())
+            .unwrap_or_default();
+        let package = snapshot
+            .available_plugins
+            .iter()
+            .find(|p| p.reference == reference);
         Ok(InstallOutcome {
             instance: instance.to_owned(),
             plugin: current
                 .as_ref()
                 .map(|r| r.plugin.clone())
+                .or_else(|| package.map(|p| p.name.clone()))
                 .unwrap_or_default(),
             version: current
                 .as_ref()
                 .map(|r| r.version.clone())
+                .or_else(|| package.map(|p| p.version.clone()))
                 .unwrap_or_default(),
-            reference: current
-                .as_ref()
-                .map(|r| r.reference.clone())
-                .unwrap_or_default(),
+            reference,
             ticket: ticket.id,
             state: outcome.state,
             cached: true,
@@ -500,20 +556,9 @@ impl Installer for InstallerService {
     }
 
     async fn uninstall(&self, instance: &str) -> Result<InstallOutcome> {
-        let current = self.state.lock().unwrap().installed.get(instance).cloned();
+        let current = self.installed(&self.runtime.snapshot()?).remove(instance);
         let ticket = self.manage.remove(instance).await?;
         let outcome = self.wait_ticket(&ticket.id).await?;
-        if matches!(
-            outcome.state.as_str(),
-            "succeeded" | "committed_with_cleanup"
-        ) {
-            let snapshot = {
-                let mut state = self.state.lock().unwrap();
-                state.installed.remove(instance);
-                state.clone()
-            };
-            self.persist(&snapshot)?;
-        }
         Ok(InstallOutcome {
             instance: instance.to_owned(),
             plugin: current
@@ -538,8 +583,29 @@ impl Installer for InstallerService {
 
 fn load_state(path: &Path) -> Result<InstallerState> {
     match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|e| Error::new(2, format!("读取 installer 状态失败：{e}"))),
+        Ok(bytes) => {
+            #[derive(Deserialize)]
+            struct Saved {
+                #[serde(flatten)]
+                state: InstallerState,
+                #[serde(default)]
+                installed: BTreeMap<String, InstalledRecord>,
+            }
+            let Saved {
+                mut state,
+                installed,
+            } = serde_json::from_slice(&bytes)
+                .map_err(|e| Error::new(2, format!("读取 installer 状态失败：{e}")))?;
+            for (name, record) in installed {
+                state.legacy.insert(name.clone());
+                state
+                    .sources
+                    .entry(name)
+                    .or_default()
+                    .insert(record.reference.clone(), record);
+            }
+            Ok(state)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(InstallerState::default()),
         Err(e) => Err(Error::new(1, format!("读取 installer 状态失败：{e}"))),
     }
@@ -552,7 +618,10 @@ impl Component for InstallerComponent {
     type Config = Config;
 
     fn inject() -> Inject {
-        Inject::new().with::<dyn Manage>().with::<dyn DataDir>()
+        Inject::new()
+            .with::<dyn Manage>()
+            .with::<dyn DataDir>()
+            .with::<dyn Runtime>()
     }
 
     fn provides() -> Provides {
@@ -586,6 +655,7 @@ impl Component for InstallerComponent {
         let service = Arc::new(InstallerService {
             context: ctx.clone(),
             manage,
+            runtime: ctx.get::<dyn Runtime>()?,
             config: config.clone(),
             target,
             data_dir,

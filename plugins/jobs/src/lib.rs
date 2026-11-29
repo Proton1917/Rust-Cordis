@@ -46,10 +46,43 @@ struct StoredJob {
 
 struct JobsStore {
     state: Mutex<JobsSnapshot>,
+    // 检查点等待已领取的作业发布结果；状态查询和取消仍使用状态锁。
+    execution: Mutex<()>,
     frozen: Frozen,
 }
 
 impl JobsStore {
+    fn restore(mut state: JobsSnapshot) -> Self {
+        // 旧版检查点可能记录已出队且执行结果未知的作业。
+        for job in state
+            .jobs
+            .values_mut()
+            .filter(|job| job.info.state == "running")
+        {
+            job.info.state = "failed".into();
+            job.info.error = Some("原执行已中断，检查点缺少作业结果".into());
+        }
+        Self {
+            state: Mutex::new(state),
+            execution: Mutex::new(()),
+            frozen: Frozen::new(),
+        }
+    }
+
+    fn checkpoint(&self) -> JobsSnapshot {
+        let _execution = self.execution.lock().unwrap();
+        self.state.lock().unwrap().clone()
+    }
+
+    fn run_next(&self) -> bool {
+        let _execution = self.execution.lock().unwrap();
+        let Some((id, kind, payload)) = self.process_next() else {
+            return false;
+        };
+        self.finish_job(&id, execute_builtin_job(&kind, &payload));
+        true
+    }
+
     fn submit_for(&self, caller: &str, spec: JobSpec) -> Result<String> {
         if spec.kind.trim().is_empty() {
             return Err(Error::new(2, "job kind 不能为空"));
@@ -245,14 +278,10 @@ impl Component for JobsComponent {
             Some(_) => return Err(Error::new(2, "jobs 需要 jobs.state 版本 1")),
             None => JobsSnapshot::default(),
         };
-        let frozen = Frozen::new();
-        let store = Arc::new(JobsStore {
-            state: Mutex::new(snapshot),
-            frozen: frozen.clone(),
-        });
-        ctx.export_state_with("jobs.state", 1, frozen, {
+        let store = Arc::new(JobsStore::restore(snapshot));
+        ctx.export_state_with("jobs.state", 1, store.frozen.clone(), {
             let store = store.clone();
-            move || Ok(store.state.lock().unwrap().clone())
+            move || Ok(store.checkpoint())
         })?;
 
         let worker_store = store.clone();
@@ -260,10 +289,7 @@ impl Component for JobsComponent {
         let interval = Duration::from_millis(config.poll_interval_ms);
         ctx.spawn(async move {
             loop {
-                if let Some((id, kind, payload)) = worker_store.process_next() {
-                    let result = execute_builtin_job(&kind, &payload);
-                    worker_store.finish_job(&id, result);
-                } else if worker_ctx.sleep(interval).await.is_err() {
+                if !worker_store.run_next() && worker_ctx.sleep(interval).await.is_err() {
                     break;
                 }
             }
@@ -296,10 +322,7 @@ mod tests {
 
     #[test]
     fn jobs_isolate_callers_and_process_word_count() {
-        let store = JobsStore {
-            state: Mutex::new(JobsSnapshot::default()),
-            frozen: Frozen::new(),
-        };
+        let store = JobsStore::restore(JobsSnapshot::default());
         let id = store
             .submit_for(
                 "instance:alpha",
@@ -315,6 +338,16 @@ mod tests {
 
         let (qid, kind, payload) = store.process_next().unwrap();
         assert_eq!(qid, id);
+        let legacy = JobsStore::restore(store.state.lock().unwrap().clone());
+        assert_eq!(
+            legacy
+                .status_for("instance:alpha", &id)
+                .unwrap()
+                .unwrap()
+                .state,
+            "failed"
+        );
+        assert!(!legacy.run_next());
         let out = execute_builtin_job(&kind, &payload);
         store.finish_job(&qid, out);
         let done = store.status_for("instance:alpha", &id).unwrap().unwrap();
