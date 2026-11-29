@@ -353,6 +353,11 @@ async def run_scenario(ctx):
         result["install_v1"] = out_v1
         snap1 = await rt.invoke("cordis.runtime@1.3", "snapshot", [])
         result["after_v1"] = find_inst(snap1, "remote-demo")
+        result["duplicate"] = await inst.invoke("cordis.installer@1.0", "install", [{{
+            "instance": "remote-demo", "plugin": "remote-demo", "version": "1.0.0",
+            "group": "other-group", "config_json": None
+        }}])
+        result["group_after_duplicate"] = (await inst.invoke("cordis.installer@1.0", "list_installed", []))[0]["group"]
         result["keeper_rev_after_v1"] = keeper_rev(snap1)
 
         # Step 2: upgrade to v2
@@ -391,6 +396,10 @@ async def run_scenario(ctx):
         result["after_v3_rollback"] = find_inst(snap4, "remote-demo")
         result["installed_after_rollback"] = await inst.invoke("cordis.installer@1.0", "list_installed", [])
         result["keeper_rev_after_rollback"] = keeper_rev(snap4)
+
+        result["explicit_rollback"] = await inst.invoke("cordis.installer@1.0", "rollback", ["remote-demo"])
+        result["restored_instance"] = find_inst(await rt.invoke("cordis.runtime@1.3", "snapshot", []), "remote-demo")
+        result["installed_after_explicit"] = await inst.invoke("cordis.installer@1.0", "list_installed", [])
 
         # Step 5: uninstall
         out_rm = await inst.invoke("cordis.installer@1.0", "uninstall", ["remote-demo"])
@@ -487,6 +496,8 @@ run("driver", [Component(
 
     assert_eq!(report["install_v1"]["state"], "succeeded");
     assert_eq!(report["after_v1"]["state"], "active");
+    assert_eq!(report["duplicate"]["state"], "rejected");
+    assert_eq!(report["group_after_duplicate"], report["after_v1"]["group"]);
 
     assert_eq!(report["upgrade_v2"]["state"], "succeeded");
     assert_eq!(report["after_v2"]["state"], "active");
@@ -519,6 +530,17 @@ run("driver", [Component(
         "自动回滚后应恢复至 v2 已确认引用"
     );
     assert_eq!(report["installed_after_rollback"][0]["version"], "2.0.0");
+    let original = report["install_v1"]["reference"].as_str().unwrap();
+    assert_eq!(report["explicit_rollback"]["state"], "succeeded");
+    assert_eq!(report["explicit_rollback"]["version"], "1.0.0");
+    for actual in [
+        &report["explicit_rollback"],
+        &report["restored_instance"],
+        &report["installed_after_explicit"][0],
+    ] {
+        assert_eq!(actual["reference"].as_str(), Some(original));
+    }
+    assert_eq!(report["installed_after_explicit"][0]["version"], "1.0.0");
 
     assert_eq!(report["uninstall"]["state"], "succeeded");
     assert!(report["after_uninstall"].is_null());

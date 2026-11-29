@@ -87,6 +87,16 @@ fn build_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
 }
 
 async fn mcp_rpc(addr: &str, id: u64, method: &str, params: Value) -> Value {
+    let (status, bytes) = mcp_post(
+        addr,
+        json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    serde_json::from_slice(&bytes).expect("解析 JSON-RPC 响应")
+}
+
+async fn mcp_post(addr: &str, message: Value) -> (StatusCode, Bytes) {
     let stream = TcpStream::connect(addr).await.expect("连接 MCP HTTP 服务");
     let io = TokioIo::new(stream);
     let (mut sender, conn) = hyper::client::conn::http1::handshake(io)
@@ -96,13 +106,7 @@ async fn mcp_rpc(addr: &str, id: u64, method: &str, params: Value) -> Value {
         let _ = conn.await;
     });
 
-    let body = serde_json::to_vec(&json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "method": method,
-        "params": params,
-    }))
-    .unwrap();
+    let body = serde_json::to_vec(&message).unwrap();
     let req = Request::builder()
         .method("POST")
         .uri("/mcp")
@@ -111,10 +115,10 @@ async fn mcp_rpc(addr: &str, id: u64, method: &str, params: Value) -> Value {
         .body(Full::new(Bytes::from(body)))
         .unwrap();
     let resp = sender.send_request(req).await.expect("发送 MCP 请求");
-    assert_eq!(resp.status(), StatusCode::OK);
+    let status = resp.status();
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
     driver.abort();
-    serde_json::from_slice(&bytes).expect("解析 JSON-RPC 响应")
+    (status, bytes)
 }
 
 fn write_py_tool(dir: &Path, python_exe: &str, sdk_dir: &Path, version: &str, tag: &str) {
@@ -323,6 +327,13 @@ run("swapper", [Component(name="swapper", inject={{"cordis.manage@2.0": True}}, 
     )
     .await;
     assert_eq!(init["result"]["protocolVersion"], "2024-11-05");
+    let (status, body) = mcp_post(
+        &mcp_addr,
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert!(body.is_empty());
 
     // 2. 等待 Rust + Python 两个工具都注册到位
     let mut tools = Vec::new();

@@ -10,6 +10,19 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+pub(crate) struct InstallSource {
+    pub(crate) path: PathBuf,
+    extraction: Option<PathBuf>,
+}
+
+impl Drop for InstallSource {
+    fn drop(&mut self) {
+        if let Some(directory) = &self.extraction {
+            let _ = fs::remove_dir_all(directory);
+        }
+    }
+}
+
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut hex = String::with_capacity(64);
@@ -75,7 +88,7 @@ pub(crate) fn artifact_filename(artifact: &RegistryArtifact) -> Result<String> {
 pub(crate) fn try_cached_source(
     data_dir: &Path,
     artifact: &RegistryArtifact,
-) -> Result<Option<PathBuf>> {
+) -> Result<Option<InstallSource>> {
     let filename = artifact_filename(artifact)?;
     let entry_dir = data_dir.join("cache").join(&artifact.sha256);
     let raw_file = entry_dir.join(&filename);
@@ -103,7 +116,7 @@ pub(crate) fn verify_and_store(
     data_dir: &Path,
     artifact: &RegistryArtifact,
     bytes: &[u8],
-) -> Result<PathBuf> {
+) -> Result<InstallSource> {
     if let Some(expected_size) = artifact.size
         && bytes.len() as u64 != expected_size
     {
@@ -133,47 +146,28 @@ pub(crate) fn verify_and_store(
     fs::create_dir_all(&entry_dir).map_err(|e| Error::new(1, format!("创建缓存目录失败：{e}")))?;
 
     let staged = staging_dir.join(format!("{}.tmp", uuid::Uuid::new_v4()));
-    let mut file =
-        fs::File::create(&staged).map_err(|e| Error::new(1, format!("创建暂存文件失败：{e}")))?;
-    file.write_all(bytes)
-        .map_err(|e| Error::new(1, format!("写入暂存文件失败：{e}")))?;
-    file.sync_all()
-        .map_err(|e| Error::new(1, format!("刷盘暂存文件失败：{e}")))?;
-    drop(file);
-
     let target_file = entry_dir.join(&filename);
-    if target_file.exists() {
-        let _ = fs::remove_file(&staged);
-    } else {
-        fs::rename(&staged, &target_file)
-            .map_err(|e| Error::new(1, format!("提交缓存文件失败：{e}")))?;
-    }
+    publish(&staged, &target_file, bytes)?;
     materialize_source(&entry_dir, &target_file, artifact.kind)
 }
 
-fn materialize_source(entry_dir: &Path, raw_file: &Path, kind: ArtifactKind) -> Result<PathBuf> {
-    match kind {
-        ArtifactKind::Native => Ok(raw_file.to_owned()),
-        ArtifactKind::TarGz => {
-            let extracted = entry_dir.join("extracted");
-            if !extracted.is_dir() {
-                let temp = entry_dir.join(format!("extract-{}", uuid::Uuid::new_v4()));
-                fs::create_dir_all(&temp)
-                    .map_err(|e| Error::new(1, format!("创建解压暂存目录失败：{e}")))?;
-                if let Err(problem) = extract_tar_gz_safe(raw_file, &temp) {
-                    let _ = fs::remove_dir_all(&temp);
-                    return Err(problem);
-                }
-                if extracted.is_dir() {
-                    let _ = fs::remove_dir_all(&temp);
-                } else {
-                    fs::rename(&temp, &extracted)
-                        .map_err(|e| Error::new(1, format!("提交解压目录失败：{e}")))?;
-                }
-            }
-            locate_installable_root(&extracted)
-        }
+fn materialize_source(
+    entry_dir: &Path,
+    raw_file: &Path,
+    kind: ArtifactKind,
+) -> Result<InstallSource> {
+    let mut source = InstallSource {
+        path: raw_file.to_owned(),
+        extraction: None,
+    };
+    if kind == ArtifactKind::TarGz {
+        let directory = entry_dir.join(format!("extract-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&directory).map_err(|e| Error::new(1, format!("创建解压目录失败：{e}")))?;
+        source.extraction = Some(directory.clone());
+        extract_tar_gz_safe(raw_file, &directory)?;
+        source.path = locate_installable_root(&directory)?;
     }
+    Ok(source)
 }
 
 /// 严格校验归档成员路径，拒绝绝对路径、父目录越界与逃逸链接。
@@ -272,19 +266,20 @@ fn locate_installable_root(extracted: &Path) -> Result<PathBuf> {
 pub(crate) fn atomic_write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(value)
         .map_err(|e| Error::new(2, format!("序列化状态失败：{e}")))?;
-    let staged = path.with_extension("pending");
-    let mut file = fs::File::create(&staged)
+    publish(&path.with_extension("pending"), path, &bytes)
+}
+
+fn publish(staged: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut file = fs::File::create(staged)
         .map_err(|e| Error::new(1, format!("创建暂存状态文件失败：{e}")))?;
-    file.write_all(&bytes)
-        .map_err(|e| Error::new(1, format!("写入暂存状态文件失败：{e}")))?;
-    file.sync_all()
-        .map_err(|e| Error::new(1, format!("刷盘暂存状态文件失败：{e}")))?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
-    #[cfg(windows)]
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
-    fs::rename(&staged, path).map_err(|e| Error::new(1, format!("原子提交状态文件失败：{e}")))
+    written
+        .and_then(|()| fs::rename(staged, path))
+        .map_err(|e| {
+            let _ = fs::remove_file(staged);
+            Error::new(1, format!("提交文件 {} 失败：{e}", path.display()))
+        })
 }
 
 #[cfg(test)]
@@ -316,9 +311,12 @@ mod tests {
         assert!(try_cached_source(&data, &good).unwrap().is_none());
 
         let stored = verify_and_store(&data, &good, payload).unwrap();
-        assert!(stored.is_file());
+        assert!(stored.path.is_file());
+        fs::write(&stored.path, b"damaged").unwrap();
+        assert!(try_cached_source(&data, &good).unwrap().is_none());
+        verify_and_store(&data, &good, payload).unwrap();
         let cached = try_cached_source(&data, &good).unwrap().unwrap();
-        assert_eq!(cached, stored);
+        assert_eq!(fs::read(cached.path.as_path()).unwrap(), payload);
         case.success();
     }
 
