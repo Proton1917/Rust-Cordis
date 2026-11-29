@@ -1,15 +1,15 @@
-# Rust-cordis 跨语言公共生态标杆 Demo
+# 跨语言综合示例
 
-本示例用**一份 `cordis.toml`** 同时装配 4 类运行形态，完整演示 **热替换不丢状态、跨语言双向互调、标准 MCP Server 暴露与进程崩溃自愈**：
+这个示例用**一份 `cordis.toml`** 同时跑起四种插件形态，直观演示热替换保状态、跨语言互调、MCP 工具暴露和进程崩溃自动拉起：
 
-- **Rust 原生插件（ABI 1.2 共享宿主）：** `kv-mem`（`kv@1.0`）、`cordis-mcp`（`cordis.mcp@1.0` + `rust_sum` 工具）、`cordis-jobs`（`cordis.jobs@1.0` 长任务队列）、`cordis-storage`（`cordis.storage@1.0` 强隔离存储）、`cordis-http`（`cordis.http@1.0`）
-- **Python AI/数据处理插件（UP/1 进程，支持崩溃自愈）：** 注册 MCP 工具 `py_summarize`，调用 Rust `kv@1.0` 与 `cordis.jobs@1.0`
-- **原版 JS `cordis` 兼容插件（`cordis-compat-node` 宿主）：** 原样使用 `import { Service } from "cordis"`，通过 `ctx.kv` 读写 Rust KV，并在 Rust `kv-mem` 热替换为 Python `kv-py` 时自动重绑、状态零丢失
-- **Web 面板入口：** 由 `cordis-http` 提供独立页面与健康探针
+- **Rust 原生插件（ABI 1.2）：** `kv-mem`（`kv@1.0`）、`cordis-mcp`（MCP 服务和 `rust_sum` 工具）、`cordis-jobs`（长任务队列）、`cordis-storage`（调用方隔离存储）、`cordis-http`（HTTP 服务）
+- **Python 进程插件（UP/1）：** 注册 MCP 工具 `py_summarize`，调用 `cordis.jobs@1.0`，配置了崩溃自动重启
+- **原版 JS `cordis` 插件（`cordis-compat-node`）：** 直接用 `import { Service } from "cordis"` 写法，经 `ctx.kv` 读写 KV，底层 KV 换实现时自动重连
+- **HTTP 入口：** 由 `cordis-http` 提供监听与健康检查
 
-## 一分钟复现（macOS / Windows / Linux 通用）
+## 运行方式（macOS / Windows / Linux 通用）
 
-在仓库根目录执行：
+在仓库根目录运行：
 
 ```bash
 conda run -n base python examples/ecosystem-showcase/run_showcase.py
@@ -21,10 +21,9 @@ Windows PowerShell：
 python examples/ecosystem-showcase/run_showcase.py
 ```
 
-脚本会自动构建所需原生组件、生成当次运行的 `cordis.toml`、启动真实 `cordis` 核心并依次验证：
-1. Rust + Python + 原版 JS + HTTP 全部实例达到 `active`；
-2. 经标准 MCP JSON-RPC 2.0 端点调用 `rust_sum` 与 `py_summarize` 工具；
-3. 经 `cordis-http` 访问 Web 入口；
-4. 运行中把 Rust `kv-mem` 热替换为 Python `kv-py`，确认原版 JS 插件自动重绑并无损读回原值；
-5. 故意终止 Python 工具进程，确认核心按 `[restart]` 策略自动拉起并恢复 MCP 工具调用；
-6. 有序退出并清理临时目录。
+脚本会自动编译所需插件、生成临时 `cordis.toml`、拉起真实的 `cordis` 进程，然后依次跑完以下检查：
+1. 确认 Rust、Python、原版 JS 和 HTTP 实例都正常启动；
+2. 用标准 MCP JSON-RPC 2.0 请求调用 `rust_sum` 和 `py_summarize`；
+3. 把底层的 Rust `kv-mem` 热替换成 Python `kv-py`，确认原版 JS 插件自动重连并读回之前写入的值；
+4. 强杀 Python 工具进程，确认核心按 `[restart]` 配置把它自动拉起并恢复工具调用；
+5. 正常退出并删掉临时目录。

@@ -1,10 +1,10 @@
 # `cordis-compat-node`
 
-独立于 Rust 核心的 Node 兼容宿主（落地 [ADR-0050](../../docs/adr/0050-upstream-compat-host.md) 与 [E3 计划](../../docs/18-public-ecosystem-roadmap.md)），让基于原版 `import { Context, Service } from 'cordis'` API 编写的 JavaScript/TypeScript 插件直接在 `cordis.toml` 中声明加载，并与 Rust 原生插件和 Python 进程插件共享生命周期与跨语言双向服务互调。
+独立于 Rust 核心的 Node 兼容宿主（见 [ADR-0050](../../docs/adr/0050-upstream-compat-host.md)）。它让原本用 `import { Context, Service } from 'cordis'` 写的 JavaScript/TypeScript 插件可以直接写进 `cordis.toml`，和 Rust 原生插件、Python 进程插件一起运行并互相调用。
 
-## 启动清单示例
+## 配置示例
 
-在插件目录下准备 `cordis-plugin.toml` 与 `compat-plugins.json`：
+在插件目录放好 `cordis-plugin.toml` 和 `compat-plugins.json`：
 
 ```toml
 name = "my-js-plugins"
@@ -35,4 +35,4 @@ command = ["node", "/path/to/hosts/cordis-compat-node/src/host.mjs", "--manifest
 }
 ```
 
-完整支持边界与跨宿主异步契约说明见 [原版 JS 兼容矩阵](../../docs/20-js-compat-matrix.md)。
+支持哪些原版写法、跨进程调用有什么限制，详见 [支持范围说明](../../docs/20-js-compat-matrix.md)。

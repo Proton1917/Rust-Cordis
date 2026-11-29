@@ -61,9 +61,9 @@ cordis run
 |---|---|
 | 在 Rust 程序中直接使用组件内核 | [内核与运行示例](crates/cordis/README.md) |
 | 开发进程插件 | [Python SDK](sdks/python/README.md) · [TypeScript SDK](sdks/typescript/cordis-sdk/README.md) |
-| 运行原版 JS `cordis` 插件 | [兼容宿主](hosts/cordis-compat-node/README.md) · [支持矩阵](docs/20-js-compat-matrix.md) |
-| 远端插件分发与热插拔 | [cordis-registry/v1 规范](docs/19-registry-v1.md) · [installer 插件](plugins/installer/src/lib.rs) |
-| 跨语言生态标杆 Demo（Rust + Python + JS + MCP） | [生态标杆示例](examples/ecosystem-showcase/README.md) · [贡献者指南](docs/21-contributor-ecosystem-guide.md) |
+| 运行原版 JS `cordis` 插件 | [兼容宿主](hosts/cordis-compat-node/README.md) · [支持范围](docs/20-js-compat-matrix.md) |
+| 远端插件索引与热插拔 | [cordis-registry/v1 格式](docs/19-registry-v1.md) · [installer 插件](plugins/installer/src/lib.rs) |
+| 跨语言综合示例（Rust + Python + JS + MCP） | [综合示例](examples/ecosystem-showcase/README.md) · [开发者指南](docs/21-contributor-ecosystem-guide.md) |
 | 编写页面或全栈插件 | [浏览器宿主](sdks/typescript/cordis-web/README.md) · [可运行的网页示例](examples/web/README.md) |
 | 理解原生调用、热替换和资源回收 | [原生接口](docs/12-abi-v1.md) · [实例生命周期](docs/11-plugin-model.md) |
 | 阅读架构设计和历史数据 | [架构决定](docs/adr/0057-shared-host-and-plugin-contract.md) · [分阶段的原始测量](docs/history/progress-2026-11-16.md) |

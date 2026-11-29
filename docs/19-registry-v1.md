@@ -1,8 +1,8 @@
-# `cordis-registry/v1` 插件分发索引规范
+# `cordis-registry/v1` 插件索引格式
 
-`cordis-registry/v1` 定义 Rust-cordis 公共与私有插件索引的数据格式，支持 JSON 与 TOML 两种编码，供外部 `installer` 插件解析、校验、缓存并调用 `cordis.manage@2` 完成原子热插拔。核心（`cordis` / `cordis-runtime`）不解析该格式，也不引入任何网络依赖。
+`cordis-registry/v1` 定义插件索引文件的 JSON 和 TOML 格式，给外部的 `installer` 插件用来查找、下载、校验和缓存插件。核心进程（`cordis` / `cordis-runtime`）不读这份格式，也不包含任何网络代码。
 
-## 顶层索引结构
+## 示例
 
 ```json
 {
@@ -46,31 +46,31 @@
 }
 ```
 
-## 字段语义
+## 字段说明
 
-| 字段 | 必需 | 说明 |
+| 字段 | 必填 | 说明 |
 |---|---|---|
-| `schema` | 是 | 固定为 `"cordis-registry/v1"`。 |
-| `registry_id` | 否 | 索引来源逻辑标识，用于多源合并与日志诊断。 |
+| `schema` | 是 | 固定写 `"cordis-registry/v1"`。 |
+| `registry_id` | 否 | 索引来源名字，方便区分多个源和查日志。 |
 | `updated_at` | 否 | RFC 3339 时间戳。 |
-| `mirrors` | 否 | 镜像基址列表（`http://`、`https://`、`file://`），相对产物 URL 依次按主索引源与镜像列表解析。 |
-| `plugins[].name` | 是 | 逻辑插件名（小写字母开头，仅含小写字母、数字和 `-`）。 |
-| `plugins[].versions[].version` | 是 | 语义化版本号（SemVer）。 |
-| `plugins[].versions[].requires_core` | 否 | 兼容的 `cordis` 核心 SemVer 范围，缺省表示不限。 |
-| `plugins[].versions[].requires_abi` | 否 | 原生插件兼容的 ABI SemVer 范围（当前基线为 `1.2.0`）。 |
-| `plugins[].versions[].provides` | 否 | 该版本提供的带版本接口列表。 |
-| `plugins[].versions[].inject` | 否 | 该版本依赖的带版本接口列表。 |
-| `plugins[].versions[].artifacts` | 是 | 目标三元组到产物描述的映射，键为 `aarch64-apple-darwin`、`x86_64-unknown-linux-gnu`、`x86_64-pc-windows-msvc` 或平台无关进程插件的 `any`。 |
-| `artifacts[target].kind` | 是 | `"native"`（单文件动态库）或 `"tar.gz"`（解压为带 `cordis-plugin.toml` 的目录或单库）。 |
-| `artifacts[target].url` | 是 | 绝对 URL 或相对索引源基址的路径。 |
-| `artifacts[target].sha256` | 是 | 64 位小写十六进制 SHA-256 摘要，校验通过前绝不进入核心安装流程。 |
-| `artifacts[target].size` | 否 | 预期字节数；提供时须与下载实际字节一致。 |
-| `artifacts[target].filename` | 否 | 缓存文件名提示；仅允许普通文件名，禁止路径分隔符与 `..`。 |
-| `plugins[].versions[].verification` | 否 | 可选契约验证凭据（`VerificationReceipt`）。 |
+| `mirrors` | 否 | 备用镜像地址列表（支持 `http://`、`https://`、`file://`），主地址失败或相对路径时会依次尝试。 |
+| `plugins[].name` | 是 | 插件名（小写字母开头，只允许小写字母、数字和 `-`）。 |
+| `plugins[].versions[].version` | 是 | SemVer 版本号。 |
+| `plugins[].versions[].requires_core` | 否 | 允许的 `cordis` 核心版本范围，不填表示不限制。 |
+| `plugins[].versions[].requires_abi` | 否 | 原生插件要求的 ABI 版本范围（目前基线是 `1.2.0`）。 |
+| `plugins[].versions[].provides` | 否 | 这个版本对外提供的带版本接口列表。 |
+| `plugins[].versions[].inject` | 否 | 这个版本依赖的带版本接口列表。 |
+| `plugins[].versions[].artifacts` | 是 | 按目标平台分组的产物表，键为 `aarch64-apple-darwin`、`x86_64-unknown-linux-gnu`、`x86_64-pc-windows-msvc`，跨平台脚本插件用 `any`。 |
+| `artifacts[target].kind` | 是 | `"native"`（单个动态库）或 `"tar.gz"`（包含 `cordis-plugin.toml` 的目录或单库压缩包）。 |
+| `artifacts[target].url` | 是 | 完整下载链接，或相对于索引文件目录的相对路径。 |
+| `artifacts[target].sha256` | 是 | 64 位小写十六进制 SHA-256，校验不过就不会交给核心。 |
+| `artifacts[target].size` | 否 | 预期文件大小（字节），填了就会核对。 |
+| `artifacts[target].filename` | 否 | 缓存文件名，禁止带路径分隔符和 `..`。 |
+| `plugins[].versions[].verification` | 否 | 可选契约验证记录（`VerificationReceipt`）。 |
 
-## 安全与缓存不变量
+## 校验与缓存规则
 
-1. **先校验后落盘：** 下载先写入 `installer` 私有数据目录的暂存文件，核对 `size`（若提供）与 `sha256` 完全一致后，才原子移入 `<data_dir>/cache/<sha256>/`。
-2. **离线复用：** 若 `<data_dir>/cache/<sha256>/` 已存在对应产物且重新计算 SHA-256 匹配，直接复用离线缓存而不访问网络。
-3. **归档防越界：** 解压 `tar.gz` 拒绝绝对路径、父目录跳转（`..`）与指向解压根目录之外的链接。
-4. **运行态零污染：** 下载、校验或解压任一步失败均直接返回错误，不调用 `cordis.manage@2`；若远端插件在核心加载阶段失败，核心自动回滚至原已确认引用，`installer` 保持原有安装记录不变。
+1. **先核对再进缓存：** 下载内容先写到 `installer` 自己数据目录的临时文件，确认 `size` 和 `sha256` 都对得上，再重命名移进 `<data_dir>/cache/<sha256>/`。
+2. **离线直接复用：** 如果缓存里已经有同哈希文件且重新算出来的 SHA-256 一致，直接复用，不再联网。
+3. **安全解压：** 解压 `tar.gz` 时拒绝绝对路径、`..` 上级路径以及软硬链接。
+4. **失败不弄脏运行态：** 下载、校验或解压任何一步失败都直接报错，不会调用 `cordis.manage@2`；如果插件进核心后激活失败，由核心自动退回旧版本，`installer` 记录保持原样。

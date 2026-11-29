@@ -1,32 +1,32 @@
-# 原版 JS `cordis` 兼容宿主支持矩阵（`cordis-compat-node`）
+# 原版 JS `cordis` 兼容宿主支持范围（`cordis-compat-node`）
 
-本文档承接 [DOC-17 原版 Cordis 参照范围](17-upstream-ecosystem-compat.md)、[ADR-0050 兼容宿主提案](adr/0050-upstream-compat-host.md) 与 [公共生态路线图 E3](18-public-ecosystem-roadmap.md)，明确 `hosts/cordis-compat-node` 对原版 JavaScript/TypeScript `cordis` 插件的支持范围、同步语言语义与跨宿主异步边界。
+这份文档说明 `hosts/cordis-compat-node` 对原版 JavaScript/TypeScript `cordis` 插件的支持范围，以及同进程同步写法和跨进程异步调用之间的界线。相关背景见 [DOC-17 原版 Cordis 参照范围](17-upstream-ecosystem-compat.md) 与 [ADR-0050](adr/0050-upstream-compat-host.md)。
 
-## 架构职责划分
+## 两边各管什么
 
-- **Rust 核心（`cordis` / `cordis-supervisor` / `cordis-runtime`）：** 唯一掌握组件实例的 `Active` / `Pending` / `Disposed` 状态、依赖满足与撤回、热替换纪元切换及清理触发时机；绝不嵌入 V8 / QuickJS / N-API。
-- **Node 兼容宿主（`hosts/cordis-compat-node`）：** 独立 UP/1 进程，经 ESM 模块钩子解析 `import { Context, Service } from 'cordis'`，承担 JS 对象语义、闭包、`Proxy`、同步中间件链与模块缓存，并将每个声明的 JS 插件映射为真实 UP/1 `Component`。
+- **Rust 核心（`cordis` / `cordis-supervisor` / `cordis-runtime`）：** 管实例的 `Active` / `Pending` / `Disposed` 状态、依赖满足与撤回、热替换切换和清理时机。核心里不嵌 V8、QuickJS 或 N-API。
+- **Node 兼容宿主（`hosts/cordis-compat-node`）：** 作为独立的 UP/1 进程运行。通过 Node 的 ESM 模块钩子把 `import { Context, Service } from 'cordis'` 指到兼容层，在 Node 里保留闭包、`Proxy`、`this` 绑定和同步中间件链，同时把声明的每个 JS 插件注册成真正的 UP/1 组件交给核心管理。
 
-## 能力支持矩阵
+## 支持情况一览
 
-| 能力类别 | API / 行为 | 同 Node 宿主内 | 跨语言 / 跨宿主（UP/1） | 说明 |
+| 类别 | API / 行为 | 同一个 Node 宿主内 | 跨语言 / 跨进程（UP/1） | 说明 |
 |---|---|---|---|---|
-| 上下文与代理访问 | `Context`、`ctx.<service>` | 同步支持 | 异步 Proxy 投影 | Rust / Python 提供的服务自动投影为 `ctx.<service>` 异步方法代理 |
-| 服务声明与继承 | `class Foo extends Service`、`start()`/`stop()`、`ctx.provide` | 同步支持 | 自动导出为 UP/1 服务 | 可调用原型方法自动暴露为 `compat.<name>@1.0` 或显式映射的带版本接口 |
-| 反应式依赖 | `ctx.inject`、`static inject` | 同步调和 | 核心驱动纪元调和 | 依赖撤回或 Rust 提供方热替换时，核心撤销旧纪元并按 LIFO 清理 JS 效应，随后以新绑定重建 |
-| 子插件组合 | `ctx.plugin(fn \| obj \| ServiceClass, config)` | 同步支持 | 绑定父组件效应作用域 | 随父组件停用或依赖撤回级联逆序清理 |
-| 可撤销效应 | `ctx.effect(() => cleanup)` | 严格 LIFO 逆序 | 登记至核心 UP/1 `effect` + `defer` | 清理顺序由效应作用域与核心协同保证 |
-| 事件与同步瀑布 | `ctx.on`/`ctx.once`/`ctx.emit`/`ctx.parallel`/`ctx.waterfall(next)` | 完整同步/异步支持（含同步 `next()`） | 跨进程仅异步通知/服务调用 | 同步 `waterfall next()` 限于同一 Node 宿主进程内 |
-| 隔离与拦截 | `ctx.isolate(key, realm)`、`ctx.intercept(key, meta)` | 完整支持 | 映射至 UP/1 `context_derive` | 同名服务可在不同隔离域指向不同提供方 |
-| JS 原生语义 | 闭包、`this` 绑定、`Proxy`、ESM 模块缓存 | 完整支持 | 不跨进程共享内存 | 跨进程参数与返回值遵循 UP/1 CBOR 值与资源引用契约 |
+| 上下文与属性代理 | `Context`、`ctx.<service>` | 同步可用 | 异步 Proxy 代理 | Rust / Python 提供的服务会自动挂成 `ctx.<service>`，方法调用返回 `Promise` |
+| 服务类与提供 | `class Foo extends Service`、`start()`/`stop()`、`ctx.provide` | 同步可用 | 自动暴露给 UP/1 | 对象和原型上的方法会自动导出，支持 `camelCase` 和 `snake_case` 两种命名调用 |
+| 依赖注入 | `ctx.inject`、`static inject` | 同步反应 | 由核心驱动重绑 | 上游依赖被撤回或热替换时，核心先停用旧实例并按逆序清理 JS 效应，再用新绑定重建 |
+| 子插件组合 | `ctx.plugin(fn \| obj \| ServiceClass, config)` | 同步可用 | 挂在父组件作用域下 | 父组件停用时一起按逆序清理 |
+| 效应清理 | `ctx.effect(() => cleanup)` | 严格逆序（LIFO） | 同步登记到核心 UP/1 `effect` + `defer` | 清理顺序由效应作用域和核心一起保证 |
+| 事件与瀑布链 | `ctx.on`/`ctx.once`/`ctx.emit`/`ctx.parallel`/`ctx.waterfall(next)` | 完整支持（含同步 `next()`） | 跨进程只做异步通知或服务调用 | 同步 `waterfall next()` 只在同一个 Node 进程内生效 |
+| 隔离与拦截 | `ctx.isolate(key, realm)`、`ctx.intercept(key, meta)` | 完整支持 | 对应 UP/1 `context_derive` | 同名服务在不同隔离域可以指向不同提供方 |
+| JS 语言特性 | 闭包、`this` 绑定、`Proxy`、模块缓存 | 完整支持 | 不跨进程共享内存 | 跨进程传参和返回值走 UP/1 CBOR 编解码 |
 
-## 明确不做的事（护栏）
+## 不支持什么
 
-1. 不在 Rust 核心内嵌 JavaScript 引擎或提供跨进程同步阻塞回调。
-2. 跨宿主调用始终返回 `Promise`，禁止假定 Rust/Python 服务可同步调用或直接传递不可序列化的 JS 函数闭包。
-3. 不承诺零改动原地托管 `deepseek-harness` 全部 316 个紧耦合私有包；面向可解耦、遵守 `cordis` 插件契约的原版 JS 模块提供标准接入能力。
+1. Rust 核心里不内嵌 JS 引擎，也不提供跨进程的同步阻塞回调。
+2. 跨进程调 Rust/Python 服务一律是异步的（返回 `Promise`），不能直接传不可序列化的 JS 闭包。
+3. 不保证零改动直接托管紧耦合的大型私有包集合；适合按标准 `cordis` 插件方式写的独立 JS 模块。
 
-## 验证覆盖
+## 测试文件
 
-- `tests/compat-node/compat-semantics.test.mjs`：验证 C1 核心语义、C3 同宿主同步闭包/`Proxy`/`waterfall next()`、隔离域、拦截器及解耦 harness 风格模块（策略管道 + 工具注册表）。
-- `tests/compat-node/e2e-cross-language.mjs`：使用真实 `cordis` 核心 + `cordis-host` 验证 C1（3 个原版 JS 插件生命周期与依赖撤回 LIFO 清理）与 C2（同一 `cordis.toml` 装配 Rust `kv-mem` + Python 插件 + 原版 JS 插件三向互调，以及 Rust `kv-mem` 运行中热替换后 JS 侧自动重绑并读回继承状态）。
+- [tests/compat-node/compat-semantics.test.mjs](../tests/compat-node/compat-semantics.test.mjs)：测 `Context`、`Service`、逆序清理、同步 `waterfall next()`、隔离/拦截和解耦工具注册表模块。
+- [tests/compat-node/e2e-cross-language.mjs](../tests/compat-node/e2e-cross-language.mjs)：拉起真实 `cordis` 核心，实测 3 个原版 JS 插件的生命周期与撤回清理，以及 Rust `kv-mem` + Python + 原版 JS 三向互调和热替换后 JS 自动重连。

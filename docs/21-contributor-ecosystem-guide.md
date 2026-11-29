@@ -1,8 +1,8 @@
-# 公共生态开发者与贡献者指南
+# 开发者与贡献者指南
 
-本文档面向在 Rust-cordis 公共生态中编写插件、设计 WIT 契约、发布到 `cordis-registry/v1` 索引以及在 macOS / Linux / Windows 三端排障的外部开发者。
+这份指南介绍怎么安装 Rust-cordis、选哪种语言写插件、怎么使用公共 WIT 接口、怎么把插件写进 `cordis-registry/v1` 索引，以及三个平台常见问题的排查方法。
 
-## 1. 一分钟安装工具链
+## 1. 安装命令行工具
 
 macOS Apple Silicon / Linux x86_64：
 
@@ -16,7 +16,7 @@ Windows PowerShell（x86_64）：
 irm https://raw.githubusercontent.com/Proton1917/Rust-Cordis/main/scripts/install.ps1 | iex
 ```
 
-验证安装并初始化工程：
+装完之后新建并跑一个示例项目：
 
 ```sh
 cordis version
@@ -27,50 +27,50 @@ cargo build --target-dir target
 cordis run
 ```
 
-## 2. 选择插件开发形态
+## 2. 选哪种方式写插件
 
-| 语言 / 形态 | 适用场景 | 入口文档 |
+| 写法 | 适合的场景 | 文档与命令 |
 |---|---|---|
-| Rust 原生插件（ABI 1.2） | 高频本地调用、低延迟核心组件 | [使用指南](guide.md) · `cordis new-plugin foo --rust` |
-| Python 进程插件（UP/1） | AI/数据处理、脚本自动化 | [Python SDK](../sdks/python/README.md) · `cordis new-plugin foo --python` |
-| TypeScript 进程插件（UP/1） | Node 生态服务、API 桥接 | [TypeScript SDK](../sdks/typescript/cordis-sdk/README.md) · `cordis new-plugin foo --ts` |
-| 原版 JS `cordis` 插件 | 存量 `import { Context, Service } from 'cordis'` 模块 | [兼容宿主](../hosts/cordis-compat-node/README.md) · [支持矩阵](20-js-compat-matrix.md) |
-| 浏览器前端插件 | 独立页面与全栈交互面板 | [网页 SDK](../sdks/typescript/cordis-web/README.md) · `cordis new-plugin foo --web` |
+| Rust 原生插件（ABI 1.2） | 高频调用、追求低延迟 | [使用指南](guide.md) · `cordis new-plugin foo --rust` |
+| Python 进程插件（UP/1） | AI、数据处理、脚本工具 | [Python SDK](../sdks/python/README.md) · `cordis new-plugin foo --python` |
+| TypeScript 进程插件（UP/1） | Node 生态服务与外部接口 | [TypeScript SDK](../sdks/typescript/cordis-sdk/README.md) · `cordis new-plugin foo --ts` |
+| 原版 JS `cordis` 插件 | 已有 `import { Context, Service } from 'cordis'` 代码 | [兼容宿主](../hosts/cordis-compat-node/README.md) · [支持范围](20-js-compat-matrix.md) |
+| 网页插件 | 浏览器页面与前后端配合 | [网页 SDK](../sdks/typescript/cordis-web/README.md) · `cordis new-plugin foo --web` |
 
-## 3. 公共标准 WIT 接口套件与设计规范
+## 3. 常用标准 WIT 接口
 
-跨语言、跨插件交互只通过带版本的 WIT 契约：
+跨语言、跨插件交互统一用带版本的 WIT 接口：
 
-| 接口 | WIT 位置 | 参考实现 | 设计要点 |
+| 接口 | WIT 文件 | 参考实现 | 用途 |
 |---|---|---|---|
-| `cordis.installer@1.0` | `plugins/installer-api/wit/installer.wit` | `plugins/installer/` | 远端拉取、SHA-256 校验、离线缓存、调用 `cordis.manage@2` |
-| `cordis.mcp@1.0` | `plugins/mcp-api/wit/mcp.wit` | `plugins/mcp/` | 动态暴露工具为标准 MCP Server，工具热替换无需重启客户端 |
+| `cordis.installer@1.0` | `plugins/installer-api/wit/installer.wit` | `plugins/installer/` | 同步索引、校验下载并调用 `cordis.manage@2` 热插拔插件 |
+| `cordis.mcp@1.0` | `plugins/mcp-api/wit/mcp.wit` | `plugins/mcp/` | 把插件工具暴露成标准 MCP Server，热换工具不用重启客户端 |
 | `cordis.llm@1.0` | `interfaces/llm/llm.wit` | `plugins/llm-mock/` | 文本补全与经 `cordis.byte-stream@1.0` 的流式分块输出 |
-| `cordis.jobs@1.0` | `interfaces/jobs/jobs.wit` | `plugins/jobs/` | 提交-轮询-取消长任务队列，消除 30 秒调用超时 |
-| `cordis.storage@1.0` | `interfaces/storage/storage.wit` | `plugins/storage/` | 按 `caller(metadata)` 强隔离的命名空间存储 |
+| `cordis.jobs@1.0` | `interfaces/jobs/jobs.wit` | `plugins/jobs/` | 提交、查询、取消长任务，避免碰到 30 秒单次调用超时 |
+| `cordis.storage@1.0` | `interfaces/storage/storage.wit` | `plugins/storage/` | 按 `caller(metadata)` 隔离的命名空间持久化键值存储 |
 
-**WIT 接口演进红线：**
-- 次版本（`1.0` → `1.1`）仅追加方法与带缺省值的字段，不破坏已有调用方；
-- 破坏性修改必须发布新主版本（`@2.0`）；
-- 严禁以接口参数自报调用方身份，授权与隔离一律读取核心提供的 `caller(metadata)`；
-- 大于数 MB 的流式载荷走 `cordis.byte-stream@1.0` 资源对象，避免塞入单次 UP/1 值树。
+写新接口时注意几件事：
+- 次版本（`1.0` → `1.1`）只追加方法和带默认值的字段，不要破坏老调用方；
+- 不兼容改动直接升主版本（`@2.0`）；
+- 身份和权限一律从核心给的 `caller(metadata)` 读取，不要让调用方在参数里自报名字；
+- 大块流式数据走 `cordis.byte-stream@1.0`，不要塞进单次 RPC 值树。
 
-使用 `cordis idl gen <file.wit> --lang rust|python-sdk|ts-sdk` 可直接生成三语言强类型绑定。
+用 `cordis idl gen <file.wit> --lang rust|python-sdk|ts-sdk` 可以直接生成三种语言的绑定代码。
 
 ## 4. 发布到 `cordis-registry/v1` 索引
 
-1. 使用路径重映射构建产物（原生动态库或含 `cordis-plugin.toml` 的 `.tar.gz` 归档）；
-2. 计算产物的 64 位小写十六进制 SHA-256 摘要与字节数；
-3. 按 [cordis-registry/v1 规范](19-registry-v1.md) 登记 `name`、`version`、`requires_core`、`requires_abi`、`artifacts`（`aarch64-apple-darwin` / `x86_64-unknown-linux-gnu` / `x86_64-pc-windows-msvc` / `any`）；
-4. 部署者在 `cordis.toml` 启用 `cordis-installer` 并配置 `registries` 与可选内网 `mirrors`，通过 `cordis.installer@1.0` 执行 `sync` → `install` → `upgrade` → `rollback` → `uninstall`。
+1. 用路径重映射把插件打成动态库或含 `cordis-plugin.toml` 的 `.tar.gz` 压缩包；
+2. 算出文件的 64 位小写 SHA-256 和字节大小；
+3. 按 [cordis-registry/v1 格式](19-registry-v1.md) 写进索引（填好 `name`、`version`、`requires_core`、`requires_abi` 和对应平台的 `artifacts`）；
+4. 在 `cordis.toml` 里启用 `cordis-installer`，配好 `registries`（需要时加 `mirrors`），就可以通过 `cordis.installer@1.0` 做 `sync`、`install`、`upgrade`、`rollback`、`uninstall`。
 
-## 5. 三端常见排障
+## 5. 三端常见问题
 
-- **macOS：** 使用 `cordis pack` 时确保项目位于 `$HOME` 内且未硬编码本机路径；动态库需由 `codesign --sign -` 签署。
+- **macOS：** 用 `cordis pack` 打包时，项目放在 `$HOME` 下可以避免链接器写入跨根相对路径；动态库需通过 `codesign --sign -` 签名。
 - **Windows：**
-  - Python/Node 进程插件须保持 `stdout` 专供 UP/1 协议，日志输出到 `stderr`；
-  - `secrets` 文件须由当前用户拥有且 NTFS DACL 拒绝非授权主体；
-  - 替换中的 `.dll` 由核心采用独立锁文件与延迟回收机制管理，无需手工删除缓存目录。
+  - Python 和 Node 进程插件的 `stdout` 专给 UP/1 协议用，普通日志要打到 `stderr`；
+  - `secrets` 文件必须归当前用户所有，且 NTFS DACL 不能给其他用户放权；
+  - 热替换中的 `.dll` 由核心自动延迟回收，不需要手动删缓存目录。
 - **Linux：**
-  - 构建桌面 `cordis-window` 需安装 `libgtk-3-dev`、`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`；
-  - 无图形服务器可使用 `tools/release.py --no-window` 装配纯后端发行包。
+  - 编译桌面窗口插件 `cordis-window` 需要安装 `libgtk-3-dev`、`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`；
+  - 无桌面环境的服务器可以用 `tools/release.py --no-window` 打包。
