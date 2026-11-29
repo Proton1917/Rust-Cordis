@@ -105,6 +105,7 @@ class ReleaseToolingTests(unittest.TestCase):
                 script = pkg_dir / "bin" / name
                 script.write_text(f"#!/usr/bin/env sh\necho '{name} test-ok'\n", encoding="utf-8")
                 script.chmod(0o755)
+            (pkg_dir / "cordis.toml").write_text("# default release config\n", encoding="utf-8")
             archive = tmp_path / f"{pkg_name}.tar.gz"
             release.archive_package(pkg_dir, archive, target)
             release.write_checksum(archive)
@@ -129,6 +130,35 @@ class ReleaseToolingTests(unittest.TestCase):
             self.assertIn("cordis test-ok", result.stdout)
             self.assertIn("cordis-dev test-ok", result.stdout)
             self.assertTrue((install_dir / "bin/cordis").is_file())
+            self.assertEqual(
+                (install_dir / "cordis.toml").read_text(encoding="utf-8"),
+                "# default release config\n",
+            )
+
+            # Re-installing into the same directory must preserve customized cordis.toml
+            custom_config = "# user custom config\n[runtime]\ncheckpoint_ms = 5000\n"
+            (install_dir / "cordis.toml").write_text(custom_config, encoding="utf-8")
+            upgrade = subprocess.run(
+                [
+                    "sh",
+                    str(ROOT / "scripts/install.sh"),
+                    "--version",
+                    "v0.0.0-test",
+                    "--dir",
+                    str(install_dir),
+                    "--base-url",
+                    f"file://{tmp_path}",
+                    "--no-modify-path",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Preserving existing", upgrade.stdout)
+            self.assertEqual(
+                (install_dir / "cordis.toml").read_text(encoding="utf-8"),
+                custom_config,
+            )
 
             # Corrupt checksum must fail before extraction
             checksum_file = tmp_path / f"{pkg_name}.tar.gz.sha256"

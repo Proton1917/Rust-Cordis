@@ -612,6 +612,7 @@ dependencies = [
 name = "cordis-process"
 version = "0.1.1"
 dependencies = [
+ "cordis-testkit",
  "cordis-up",
  "nix",
  "rustix",

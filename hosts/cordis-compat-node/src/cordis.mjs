@@ -128,7 +128,7 @@ class EffectScope {
 
 class RegistryStore {
     constructor() {
-        /** @type {Map<string, Map<string, any>>} realm -> (serviceName -> value) */
+        /** @type {Map<string, Map<string, Array<{ token: symbol, value: any }>>>} realm -> (serviceName -> live stack) */
         this.realms = new Map();
         /** @type {Map<string, Set<Function>>} eventName -> listeners */
         this.listeners = new Map();
@@ -146,22 +146,65 @@ class RegistryStore {
     }
 
     getService(name, realm = "default") {
-        const direct = this.realms.get(realm)?.get(name);
-        if (direct !== undefined) return direct;
+        const stack = this.realms.get(realm)?.get(name);
+        if (stack && stack.length > 0) return stack[stack.length - 1].value;
         if (realm !== "default") return undefined;
-        return this.realms.get("default")?.get(name);
+        const fallback = this.realms.get("default")?.get(name);
+        return fallback && fallback.length > 0 ? fallback[fallback.length - 1].value : undefined;
     }
 
+    _notify(name, realm) {
+        for (const watcher of [...this.serviceWatchers]) {
+            watcher(name, realm);
+        }
+    }
+
+    /** Direct non-scoped assignment (used for root remote projections or manual ctx.set). */
     setService(name, value, realm = "default") {
         const map = this.realmMap(realm);
         if (value === undefined) {
             map.delete(name);
         } else {
-            map.set(name, value);
+            map.set(name, [{ token: Symbol(`set:${name}`), value }]);
         }
-        for (const watcher of [...this.serviceWatchers]) {
-            watcher(name, realm);
+        this._notify(name, realm);
+    }
+
+    /** Push a live scoped provider entry; returns { token, prevActive, nextActive }. */
+    pushService(name, value, realm = "default") {
+        const map = this.realmMap(realm);
+        const prevActive = this.getService(name, realm);
+        const entry = { token: Symbol(`provide:${name}`), value };
+        let stack = map.get(name);
+        if (!stack) {
+            stack = [];
+            map.set(name, stack);
         }
+        stack.push(entry);
+        const nextActive = stack[stack.length - 1].value;
+        this._notify(name, realm);
+        return { token: entry.token, prevActive, nextActive };
+    }
+
+    /** Remove a specific provider entry by token; never resurrects already-disposed providers. */
+    removeService(name, token, realm = "default") {
+        const map = this.realms.get(realm);
+        if (!map) return { changed: false, prevActive: undefined, nextActive: undefined };
+        const stack = map.get(name);
+        if (!stack) return { changed: false, prevActive: undefined, nextActive: undefined };
+        const prevActive = stack.length > 0 ? stack[stack.length - 1].value : undefined;
+        const idx = stack.findIndex((item) => item.token === token);
+        if (idx === -1) return { changed: false, prevActive, nextActive: prevActive };
+        stack.splice(idx, 1);
+        if (stack.length === 0) {
+            map.delete(name);
+        }
+        const nextActive = stack.length > 0 ? stack[stack.length - 1].value : undefined;
+        const changed = !Object.is(prevActive, nextActive);
+        if (changed) {
+            this._notify(name, realm);
+        }
+        return { changed, prevActive, nextActive };
     }
 }
 
@@ -251,24 +294,27 @@ export class Context {
 
     /**
      * Register a service into the current realm and effect scope.
-     * Automatically withdraws the service on scope disposal and mirrors to UP/1 bridge if attached.
+     * Uses a live-provider stack so unloading A then B never resurrects disposed A.
+     * Mirrors active provider changes and withdrawals to the UP/1 bridge if attached.
      */
     provide(name, value, immediate = false) {
         const realm = this._realmFor(name);
-        const previous = this._store.getService(name, realm);
+        let token = null;
         if (value !== undefined || immediate) {
-            this._store.setService(name, value, realm);
+            const pushed = this._store.pushService(name, value, realm);
+            token = pushed.token;
+            const bridge = this[kBridge];
+            if (bridge && value !== undefined && typeof bridge.onProvide === "function") {
+                bridge.onProvide(name, value, realm);
+            }
         }
         const bridge = this[kBridge];
-        if (bridge && value !== undefined && typeof bridge.onProvide === "function") {
-            bridge.onProvide(name, value, realm);
-        }
         this[kScope].add(() => {
-            if (this._store.getService(name, realm) === value) {
-                this._store.setService(name, previous, realm);
-            }
-            if (bridge && typeof bridge.onWithdraw === "function") {
-                bridge.onWithdraw(name, value, realm);
+            if (token === null) return;
+            const { changed, nextActive } = this._store.removeService(name, token, realm);
+            token = null;
+            if (changed && bridge && typeof bridge.onWithdraw === "function") {
+                return bridge.onWithdraw(name, value, realm, nextActive);
             }
         });
         return this._proxy;

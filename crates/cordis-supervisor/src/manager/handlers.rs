@@ -129,7 +129,7 @@ impl Manager {
     ) -> Result<Outgoing> {
         let output = match method {
             "provide" => {
-                self.provide_remote(connection, params)?;
+                self.provide_remote(connection, params).await?;
                 Value::Null
             }
             "get" => {
@@ -171,10 +171,38 @@ impl Manager {
     }
 
     /// DOC-16 §5、PR-1：在活跃视图中登记描述符声明的服务，额度与远端对象随内核绑定回退。
-    fn provide_remote(&self, connection: &Connection, params: &Payload) -> Result<()> {
-        let request: payload::Provide = request(connection, params)?;
+    async fn provide_remote(&self, connection: &Connection, params: &Payload) -> Result<()> {
+        #[derive(serde::Deserialize)]
+        struct ProvideParams {
+            context: u64,
+            interface: String,
+            object: u64,
+            methods: Vec<String>,
+            #[serde(default)]
+            scoped: bool,
+            #[serde(default)]
+            scope: u64,
+            #[allow(dead_code)]
+            refs: Vec<u64>,
+        }
+        let request: ProvideParams = request(connection, params)?;
         let generation = self.generation(connection.id(), request.context)?;
         generation.active()?;
+        let scope_record = if request.scope != 0 {
+            let scope = self
+                .0
+                .scopes
+                .lock()
+                .get(&request.scope)
+                .and_then(Weak::upgrade)
+                .ok_or_else(|| error(4, "效应作用域已结束"))?;
+            if scope.view.component.connection.id() != connection.id() {
+                return Err(error(4, "效应作用域属于另一条连接"));
+            }
+            Some(scope)
+        } else {
+            None
+        };
         let interface = generation
             .component
             .provides
@@ -201,7 +229,7 @@ impl Manager {
             Some(self.retain_info(connection, info)?),
             Some(Arc::downgrade(&generation.generation)),
         );
-        generation
+        let provision = generation
             .context
             .provide_named(
                 interface.key.clone(),
@@ -216,6 +244,16 @@ impl Manager {
                 }),
             )
             .map_err(kernel_error)?;
+        if let Some(scope_record) = scope_record {
+            let to_dispose = provision.clone();
+            if let Err(problem) = scope_record
+                .scope
+                .defer_async(move || async move { to_dispose.dispose().await })
+            {
+                let _ = provision.dispose().await;
+                return Err(kernel_error(problem));
+            }
+        }
         Ok(())
     }
 

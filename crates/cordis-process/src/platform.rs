@@ -113,13 +113,18 @@ mod imp {
     use super::*;
     use std::mem::{size_of, zeroed};
     use std::ptr::null_mut;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
         SetInformationJobObject, TerminateJobObject,
     };
-    use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NEW_PROCESS_GROUP, CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
+    };
 
     struct JobHandle(HANDLE);
 
@@ -192,6 +197,54 @@ mod imp {
         status: Option<ExitStatus>,
     }
 
+    struct OwnedHandle(HANDLE);
+    impl Drop for OwnedHandle {
+        fn drop(&mut self) {
+            // SAFETY: 句柄由 OwnedHandle 独占并在离开作用域时关闭一次。
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// 在子进程完成 Job Object 绑定后恢复其挂起的主线程，彻底关闭启动到纳管之间的竞态窗口。
+    fn resume_process_threads(pid: u32) -> Result<()> {
+        // SAFETY: TH32CS_SNAPTHREAD 快照仅读取系统线程列表并由 OwnedHandle 保证关闭。
+        let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+        if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+            return Err(io_error(std::io::Error::last_os_error()));
+        }
+        let snap = OwnedHandle(snap);
+        // SAFETY: 零初始化并按 Win32 契约设置 dwSize。
+        let mut entry: THREADENTRY32 = unsafe { zeroed() };
+        entry.dwSize = size_of::<THREADENTRY32>() as u32;
+        // SAFETY: snap 为有效快照句柄，entry 尺寸有效。
+        let mut has_next = unsafe { Thread32First(snap.0, &raw mut entry) } != 0;
+        let mut resumed = 0usize;
+        while has_next {
+            if entry.th32OwnerProcessID == pid {
+                // SAFETY: 按刚创建子进程的线程 ID 请求挂起/恢复权限，并立即由 OwnedHandle 托管。
+                let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+                if thread.is_null() {
+                    return Err(io_error(std::io::Error::last_os_error()));
+                }
+                let thread = OwnedHandle(thread);
+                // SAFETY: thread 为有效的线程句柄。
+                let prev = unsafe { ResumeThread(thread.0) };
+                if prev == u32::MAX {
+                    return Err(io_error(std::io::Error::last_os_error()));
+                }
+                resumed += 1;
+            }
+            // SAFETY: snap 为有效快照句柄，entry 尺寸有效。
+            has_next = unsafe { Thread32Next(snap.0, &raw mut entry) } != 0;
+        }
+        if resumed == 0 {
+            return Err(error(1, format!("未找到挂起子进程 {pid} 的主线程")));
+        }
+        Ok(())
+    }
+
     pub(crate) fn spawn(
         command: &[String],
         env: Option<&[(String, String)]>,
@@ -210,7 +263,7 @@ mod imp {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
-            .creation_flags(CREATE_NEW_PROCESS_GROUP);
+            .creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED);
         if let Some(vars) = env {
             for (key, value) in vars {
                 builder.env(key, value);
@@ -218,9 +271,16 @@ mod imp {
         }
         let mut child = builder.spawn().map_err(io_error)?;
         let pid = child.id().expect("new child has PID");
-        if let Some(handle) = child.raw_handle()
-            && let Err(problem) = job.assign(handle)
-        {
+        let setup = (|| -> Result<()> {
+            let handle = child
+                .raw_handle()
+                .ok_or_else(|| error(1, "新创建的子进程缺少系统句柄"))?;
+            job.assign(handle)?;
+            resume_process_threads(pid)?;
+            Ok(())
+        })();
+        if let Err(problem) = setup {
+            let _ = job.terminate();
             let _ = child.start_kill();
             return Err(problem);
         }

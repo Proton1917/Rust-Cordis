@@ -3011,11 +3011,13 @@ var Context = class _Context {
   }
   async provide(interfaceName, provider, binding, scoped = false) {
     const service = new Service(provider, binding, interfaceName, scoped);
-    await this.register("provide", service, "object", {
+    const params = {
       interface: interfaceName,
       methods: service.methods,
       scoped
-    });
+    };
+    if (this.scope) params.scope = this.scope;
+    await this.register("provide", service, "object", params);
   }
   async get(interfaceName, binding, client) {
     return new client(await this.getDynamic(interfaceName, binding));

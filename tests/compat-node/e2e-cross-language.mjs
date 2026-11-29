@@ -209,6 +209,35 @@ export default class GreeterService extends Service {
 `,
     );
 
+    // Plugin 4 (cross-language child withdrawal): parent stays running while ONLY child withdraws its service!
+    fs.writeFileSync(
+        path.join(compatDir, "parent-child.mjs"),
+        `import { Service } from "cordis";
+export default function parentPlugin(ctx) {
+    let childScope = ctx.plugin((childCtx) => {
+        childCtx.provide("childSvc", {
+            ping() {
+                return "child-alive";
+            },
+        });
+    });
+    ctx.provide("parentCtrl", {
+        status() {
+            return "parent-running";
+        },
+        async dropChild() {
+            if (childScope) {
+                const target = childScope;
+                childScope = null;
+                await target.disposeAsync();
+            }
+            return "child-dropped";
+        },
+    });
+}
+`,
+    );
+
     fs.writeFileSync(
         path.join(compatDir, "compat-plugins.json"),
         JSON.stringify(
@@ -243,6 +272,15 @@ export default class GreeterService extends Service {
                             pyEcho: "py.echo@1.0",
                             mid: "compat.mid@1.0",
                             greeter: "compat.greeter@1.0",
+                        },
+                    },
+                    {
+                        name: "js-parent",
+                        entry: "./parent-child.mjs",
+                        provides: ["parentCtrl", "childSvc"],
+                        interfaces: {
+                            parentCtrl: "compat.parent-ctrl@1.0",
+                            childSvc: "compat.child-svc@1.0",
                         },
                     },
                 ],
@@ -305,6 +343,20 @@ class PyEchoBinding:
 
 async def apply_echo(ctx, config):
     await ctx.provide("py.echo@1.0", object(), PyEchoBinding)
+
+child_consumer_log = pathlib.Path(${JSON.stringify(path.join(work, "py-child-consumer.log"))})
+async def apply_child_consumer(ctx, config):
+    svc = await ctx.get("compat.child-svc@1.0", wit)
+    pong = await svc.invoke("compat.child-svc@1.0", "ping", [])
+    with child_consumer_log.open("a", encoding="utf-8") as f:
+        f.write(f"active:{pong}\\n")
+    async def body(scope):
+        async def cleanup(_c):
+            svc.close()
+            with child_consumer_log.open("a", encoding="utf-8") as f:
+                f.write("withdrawn\\n")
+        await scope.defer(cleanup)
+    await ctx.effect(body, "py-child-consumer")
 
 probe_runs = 0
 async def apply_probe(ctx, config):
@@ -398,6 +450,24 @@ async def run_driver(ctx):
             for item in snap_after_remove["instances"]
             if item["name"] in ("js-base", "js-mid", "js-greeter")
         }
+
+        # C2 Step 4: Parent JS plugin stays running while ONLY its JS child plugin withdraws compat.child-svc@1.0!
+        await wait_instance_state(rt, "js-parent", "active")
+        await wait_instance_state(rt, "py-child-consumer", "active")
+        parent_ctrl = await ctx.get("compat.parent-ctrl@1.0", wit)
+        try:
+            drop_res = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "drop_child", [])
+            parent_status = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "status", [])
+        finally:
+            parent_ctrl.close()
+        snap_child_withdrawn = await wait_instance_state(rt, "py-child-consumer", "pending")
+        result["c2_child_withdraw"] = {
+            "drop_result": drop_res,
+            "parent_status": parent_status,
+            "js_parent_state": next(i["state"] for i in snap_child_withdrawn["instances"] if i["name"] == "js-parent"),
+            "py_child_consumer_state": next(i["state"] for i in snap_child_withdrawn["instances"] if i["name"] == "py-child-consumer"),
+            "consumer_log": child_consumer_log.read_text(encoding="utf-8").strip().splitlines() if child_consumer_log.exists() else [],
+        }
         result["ok"] = True
     except Exception as err:
         result["ok"] = False
@@ -417,9 +487,10 @@ run(
     [
         Component(name="py-echo", provides=["py.echo@1.0"], apply=apply_echo),
         Component(name="py-probe", inject={"compat.greeter@1.0": True}, apply=apply_probe),
+        Component(name="py-child-consumer", inject={"compat.child-svc@1.0": True}, apply=apply_child_consumer),
         Component(
             name="driver",
-            inject={"cordis.runtime@1.3": True, "cordis.manage@2.0": True},
+            inject={"cordis.runtime@1.3": True, "cordis.manage@2.0": True, "compat.parent-ctrl@1.0": True},
             apply=apply_driver,
         ),
     ],
@@ -457,6 +528,14 @@ component = "js-mid"
 [instance.js-greeter]
 plugin = "compat-js"
 component = "js-greeter"
+
+[instance.js-parent]
+plugin = "compat-js"
+component = "js-parent"
+
+[instance.py-child-consumer]
+plugin = "py-bridge"
+component = "py-child-consumer"
 
 [instance.py-probe]
 plugin = "py-bridge"
@@ -515,11 +594,19 @@ grants = { "cordis.manage@2" = ["install", "replace", "remove"] }
         assert.ok(lifoLines.includes("greeter:dispose-epoch-1"), "Old JS epoch effect must unwind on Rust kv hot-replace");
         assert.ok(lifoLines.includes("greeter:init-epoch-2"), "New JS epoch must initialize after Rust kv hot-replace");
 
+        // Verify C2 child withdrawal: parent stays active while Python consumer observes service withdrawal!
+        assert.equal(report.c2_child_withdraw.drop_result, "child-dropped");
+        assert.equal(report.c2_child_withdraw.parent_status, "parent-running");
+        assert.equal(report.c2_child_withdraw.js_parent_state, "active");
+        assert.equal(report.c2_child_withdraw.py_child_consumer_state, "pending");
+        assert.deepEqual(report.c2_child_withdraw.consumer_log, ["active:child-alive", "withdrawn"]);
+
         console.log("E3_COMPAT_E2E_OK", JSON.stringify({
             c1_initial_states: report.c1_initial_states,
             c2_three_way_greet: report.c2_three_way_greet,
             c2_read_after_kv_swap: report.c2_read_after_kv_swap,
             c1_states_after_remove: report.c1_states_after_remove,
+            c2_child_withdraw: report.c2_child_withdraw,
             lifo_trace: lifoLines,
         }));
     } finally {

@@ -142,17 +142,63 @@ export async function mountCompatPlugin({
 }) {
     const interfaceMap = pluginSpec.interfaces ?? {};
     const remoteHandles = [];
-    const providedPromises = [];
     const jsCleanups = [];
+    /** @type {Map<string, { effect: any, value: any }>} */
+    const activeExports = new Map();
+    /** @type {Map<string, Promise<void>>} */
+    const exportQueues = new Map();
+    const pendingInitial = [];
+    let tearingDown = false;
+
+    const enqueueExport = (iface, task) => {
+        const prev = exportQueues.get(iface) ?? Promise.resolve();
+        const next = prev.catch(() => {}).then(task);
+        exportQueues.set(iface, next);
+        return next;
+    };
+
+    const syncExport = (logicalName, nextValue, realm) => {
+        // Only default-realm services are exported across UP/1.
+        if (realm && realm !== "default") return Promise.resolve();
+        const iface = resolveInterfaceName(logicalName, interfaceMap);
+        return enqueueExport(iface, async () => {
+            const current = activeExports.get(iface);
+            if (current) {
+                activeExports.delete(iface);
+                try {
+                    await current.effect.dispose();
+                } catch {
+                    // Component context may already be shutting down in core.
+                }
+                current.effect.close();
+            }
+            if (tearingDown || nextValue === undefined) {
+                return;
+            }
+            const methods = discoverServiceMethods(nextValue);
+            if (methods.length === 0) return;
+            const binding = createDynamicBinding(iface, methods);
+            const effect = await upContext.effect(async (scope) => {
+                await scope.provide(iface, nextValue, binding, false);
+            }, `compat-provide:${iface}`);
+            activeExports.set(iface, { effect, value: nextValue });
+        });
+    };
 
     // Register a master UP/1 effect owned by Rust core so core drives LIFO teardown on
     // dependency withdrawal, hot-replacement, or shutdown.
     let jsRootContext = null;
     await upContext.effect(async (scope) => {
         await scope.defer(async () => {
+            tearingDown = true;
             if (jsRootContext) {
                 await jsRootContext.disposeAsync();
             }
+            await Promise.allSettled([...exportQueues.values()]);
+            for (const entry of activeExports.values()) {
+                entry.effect.close();
+            }
+            activeExports.clear();
             for (const cleanup of jsCleanups.splice(0).reverse()) {
                 await cleanup();
             }
@@ -163,15 +209,13 @@ export async function mountCompatPlugin({
     }, `compat:${pluginSpec.name}`);
 
     const bridge = {
-        onProvide(logicalName, value) {
-            const iface = resolveInterfaceName(logicalName, interfaceMap);
-            const methods = discoverServiceMethods(value);
-            if (methods.length === 0) return;
-            const binding = createDynamicBinding(iface, methods);
-            providedPromises.push(upContext.provide(iface, value, binding, false));
+        onProvide(logicalName, value, realm) {
+            const op = syncExport(logicalName, value, realm);
+            pendingInitial.push(op);
+            return op;
         },
-        onWithdraw() {
-            // Core effect cleanup automatically revokes UP/1 provided services.
+        onWithdraw(logicalName, _value, realm, nextActive) {
+            return syncExport(logicalName, nextActive, realm);
         },
         onEffect(cleanup) {
             jsCleanups.push(cleanup);
@@ -223,7 +267,7 @@ export async function mountCompatPlugin({
     }
 
     // Wait for all JS-provided services to finish registering with Rust core before apply() returns.
-    if (providedPromises.length > 0) {
-        await Promise.all(providedPromises);
+    if (pendingInitial.length > 0) {
+        await Promise.all(pendingInitial);
     }
 }

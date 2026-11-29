@@ -185,3 +185,65 @@ test("C3: Decoupled harness-style tool-registry + middleware module runs unmodif
 
     root.dispose();
 });
+
+test("C1 regression: unloading same-name providers in registration order (A then B) never resurrects disposed A", () => {
+    const root = new Context();
+    const observed = [];
+
+    root.inject(["svc"], (ctx) => {
+        const label = ctx.svc.label;
+        observed.push(`bind:${label}`);
+        ctx.effect(() => () => observed.push(`unbind:${label}`));
+    });
+
+    const scopeA = root.plugin((ctx) => {
+        ctx.provide("svc", { label: "A" });
+    });
+    assert.equal(root.svc?.label, "A");
+
+    const scopeB = root.plugin((ctx) => {
+        ctx.provide("svc", { label: "B" });
+    });
+    assert.equal(root.svc?.label, "B");
+
+    // Unload A first (while B is active) -> B must remain active
+    scopeA.dispose();
+    assert.equal(root.svc?.label, "B");
+
+    // Unload B next -> both A and B are disposed, so svc MUST be undefined and NOT resurrect A
+    scopeB.dispose();
+    assert.equal(root.svc, undefined);
+    assert.deepEqual(observed, ["bind:A", "unbind:A", "bind:B", "unbind:B"]);
+
+    root.dispose();
+});
+
+test("C1 regression: unloading same-name providers in reverse order (B then A) falls back to live A", () => {
+    const root = new Context();
+    const observed = [];
+
+    root.inject(["svc"], (ctx) => {
+        const label = ctx.svc.label;
+        observed.push(`bind:${label}`);
+        ctx.effect(() => () => observed.push(`unbind:${label}`));
+    });
+
+    const scopeA = root.plugin((ctx) => {
+        ctx.provide("svc", { label: "A" });
+    });
+    const scopeB = root.plugin((ctx) => {
+        ctx.provide("svc", { label: "B" });
+    });
+    assert.equal(root.svc?.label, "B");
+
+    // Unload B first -> A is still alive, so consumer rebinds to A
+    scopeB.dispose();
+    assert.equal(root.svc?.label, "A");
+
+    // Unload A -> svc becomes undefined
+    scopeA.dispose();
+    assert.equal(root.svc, undefined);
+    assert.deepEqual(observed, ["bind:A", "unbind:A", "bind:B", "unbind:B", "bind:A", "unbind:A"]);
+
+    root.dispose();
+});
