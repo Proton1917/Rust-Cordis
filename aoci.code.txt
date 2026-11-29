@@ -1118,8 +1118,8 @@ README.md[SE4T]: F:说明 cordis-compat-node 兼容宿主的清单配置示例�
 package.json[FV3T]: F:声明 cordis-compat-node 0.1.0 的 ESM 模块导出、Node 版本要求与兼容语义测试入口 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:hosts/cordis-compat-node/src/host.mjs | A:cordis-compat-node | S:-
 
 ===/<repository>/hosts/cordis-compat-node/src/===
-bridge.mjs[IN7M]: F:桥接 UP/1 动态服务与原版 JS Context，提供异步 Proxy 投影、按子效应作用域导出与实时跨语言服务撤回 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:sdks/typescript/cordis-sdk/src/runtime.ts | A:mountCompatPlugin,createRemoteProxy,createDynamicBinding,discoverServiceMethods | S:按接口串行化导出队列，每次默认域导出绑定独立 UP/1 effect；子作用域撤回触发 effect.dispose 通知跨语言消费者下线
-cordis.mjs[LE7L]: F:实现原版 JS Cordis 的 Context、Service、存活提供方栈、plugin、inject、effect、waterfall、isolate 与 intercept | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:docs/20-js-compat-matrix.md | A:Context,Service | S:RegistryStore 按 (realm,name) 维护存活提供方栈，卸载仅摘除自身条目不复活已卸载服务；Service 经原型委托绑定调用方上下文
+bridge.mjs[IN7M]: F:桥接 UP/1 动态服务与原版 JS Context，提供异步 Proxy 投影、按子效应作用域导出与实时跨语言服务撤回 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:sdks/typescript/cordis-sdk/src/runtime.ts | A:mountCompatPlugin,createRemoteProxy,createDynamicBinding,discoverServiceMethods | S:按接口串行化导出队列并在空闲时清理尾项，初次激活排空后释放 pendingInitial；子作用域撤回触发 effect.dispose 通知跨语言消费者
+cordis.mjs[LE7L]: F:实现原版 JS Cordis 的 Context、Service、存活提供方栈、plugin、inject、effect、waterfall、isolate 与 intercept | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:docs/20-js-compat-matrix.md | A:Context,Service | S:provide 与撤回先更新存活栈并入队桥接回调再触发同步 watcher，保证重入登记与撤回的因果顺序；reconcile 清理后重读最新绑定
 host.mjs[EE7S]: F:启动独立 UP/1 Node 兼容宿主，挂钩 ESM 模块解析使原版 cordis 导入生效并映射插件为 UP/1 组件 | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:hosts/cordis-compat-node/src/cordis.mjs | A:--manifest,CORDIS_COMPAT_MANIFEST | S:优先使用同步 module.registerHooks（低版本回退 module.register）将 cordis 解析至本地兼容层，stdout 专供 UP/1 协议
 
 ===/<repository>/examples/ecosystem-showcase/===
