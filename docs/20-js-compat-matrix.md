@@ -12,12 +12,12 @@
 | 类别 | API / 行为 | 同一个 Node 宿主内 | 跨语言 / 跨进程（UP/1） | 说明 |
 |---|---|---|---|---|
 | 上下文与属性代理 | `Context`、`ctx.<service>` | 同步可用 | 异步 Proxy 代理 | Rust / Python 提供的服务会自动挂成 `ctx.<service>`，方法调用返回 `Promise` |
-| 服务类与提供 | `class Foo extends Service`、`start()`/`stop()`、`ctx.provide` | 同步可用 | 自动暴露给 UP/1 | 对象和原型上的方法会自动导出，支持 `camelCase` 和 `snake_case` 两种命名调用 |
+| 服务类与提供 | `class Foo extends Service`、`start()`/`stop()`、`ctx.provide` | 同步可用（存活提供方栈，不复活已卸载服务） | 自动导出与按子作用域撤回 | 对象和原型上的方法会自动导出，支持 `camelCase` 和 `snake_case` 调用；父插件继续运行、子作用域撤回服务时经 UP/1 实时下线，跨语言消费者会立即观察到撤回 |
 | 依赖注入 | `ctx.inject`、`static inject` | 同步反应 | 由核心驱动重绑 | 上游依赖被撤回或热替换时，核心先停用旧实例并按逆序清理 JS 效应，再用新绑定重建 |
-| 子插件组合 | `ctx.plugin(fn \| obj \| ServiceClass, config)` | 同步可用 | 挂在父组件作用域下 | 父组件停用时一起按逆序清理 |
+| 子插件组合 | `ctx.plugin(fn \| obj \| ServiceClass, config)` | 同步可用 | 挂在父组件作用域下 | 子作用域可独立卸载并撤回其提供的跨语言服务；父组件停用时一起按逆序清理 |
 | 效应清理 | `ctx.effect(() => cleanup)` | 严格逆序（LIFO） | 同步登记到核心 UP/1 `effect` + `defer` | 清理顺序由效应作用域和核心一起保证 |
-| 事件与瀑布链 | `ctx.on`/`ctx.once`/`ctx.emit`/`ctx.parallel`/`ctx.waterfall(next)` | 完整支持（含同步 `next()`） | 跨进程只做异步通知或服务调用 | 同步 `waterfall next()` 只在同一个 Node 进程内生效 |
-| 隔离与拦截 | `ctx.isolate(key, realm)`、`ctx.intercept(key, meta)` | 完整支持 | 对应 UP/1 `context_derive` | 同名服务在不同隔离域可以指向不同提供方 |
+| 事件与瀑布链 | `ctx.on`/`ctx.once`/`ctx.emit`/`ctx.parallel`/`ctx.waterfall(next)` | 完整支持（含同步 `next()`） | 仅同 Node 进程内生效 | 跨进程通知与调用请使用显式服务契约；同步 `waterfall next()` 只在同一个 Node 进程内生效 |
+| 隔离与拦截 | `ctx.isolate(key, realm)`、`ctx.intercept(key, meta)` | 完整支持 | 仅同 Node 进程内生效 | 同名服务在 Node 宿主内可按隔离域区分，非默认域服务不自动导出到 UP/1；暂不自动透传为跨进程 UP/1 `context_derive` |
 | JS 语言特性 | 闭包、`this` 绑定、`Proxy`、模块缓存 | 完整支持 | 不跨进程共享内存 | 跨进程传参和返回值走 UP/1 CBOR 编解码 |
 
 ## 不支持什么

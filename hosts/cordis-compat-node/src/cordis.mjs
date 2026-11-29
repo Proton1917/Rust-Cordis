@@ -68,9 +68,9 @@ class EffectScope {
         this.label = label;
         this.disposables = [];
         this.children = new Set();
-        this.disposed = false;
-        this.active = true;
-        if (parent) {
+        this.disposed = parent?.disposed ?? false;
+        this.active = !this.disposed;
+        if (parent && !this.disposed) {
             parent.children.add(this);
         }
     }
@@ -128,7 +128,7 @@ class EffectScope {
 
 class RegistryStore {
     constructor() {
-        /** @type {Map<string, Map<string, any>>} realm -> (serviceName -> value) */
+        /** @type {Map<string, Map<string, Array<{ token: symbol, value: any }>>>} realm -> (serviceName -> live stack) */
         this.realms = new Map();
         /** @type {Map<string, Set<Function>>} eventName -> listeners */
         this.listeners = new Map();
@@ -146,23 +146,61 @@ class RegistryStore {
     }
 
     getService(name, realm = "default") {
-        const direct = this.realms.get(realm)?.get(name);
-        if (direct !== undefined) return direct;
+        const stack = this.realms.get(realm)?.get(name);
+        if (stack && stack.length > 0) return stack[stack.length - 1].value;
         if (realm !== "default") return undefined;
-        return this.realms.get("default")?.get(name);
+        const fallback = this.realms.get("default")?.get(name);
+        return fallback && fallback.length > 0 ? fallback[fallback.length - 1].value : undefined;
     }
 
+    _notify(name, realm) {
+        for (const watcher of [...this.serviceWatchers]) {
+            watcher(name, realm);
+        }
+    }
+
+    /** Direct non-scoped assignment (used for root remote projections or manual ctx.set). */
     setService(name, value, realm = "default") {
         const map = this.realmMap(realm);
         if (value === undefined) {
             map.delete(name);
         } else {
-            map.set(name, value);
+            map.set(name, [{ token: Symbol(`set:${name}`), value }]);
         }
-        for (const watcher of [...this.serviceWatchers]) {
-            watcher(name, realm);
-        }
+        this._notify(name, realm);
     }
+
+    /** Push a live scoped provider entry without firing watchers yet; caller notifies after bridge sync. */
+    pushEntry(name, value, realm = "default") {
+        const map = this.realmMap(realm);
+        const entry = { token: Symbol(`provide:${name}`), value };
+        let stack = map.get(name);
+        if (!stack) {
+            stack = [];
+            map.set(name, stack);
+        }
+        stack.push(entry);
+        return entry.token;
+    }
+
+    /** Remove a specific provider entry by token without firing watchers yet; caller notifies after bridge sync. */
+    removeEntry(name, token, realm = "default") {
+        const map = this.realms.get(realm);
+        if (!map) return { changed: false, prevActive: undefined, nextActive: undefined };
+        const stack = map.get(name);
+        if (!stack) return { changed: false, prevActive: undefined, nextActive: undefined };
+        const prevActive = stack.length > 0 ? stack[stack.length - 1].value : undefined;
+        const idx = stack.findIndex((item) => item.token === token);
+        if (idx === -1) return { changed: false, prevActive, nextActive: prevActive };
+        stack.splice(idx, 1);
+        if (stack.length === 0) {
+            map.delete(name);
+        }
+        const nextActive = stack.length > 0 ? stack[stack.length - 1].value : undefined;
+        const changed = !Object.is(prevActive, nextActive);
+        return { changed, prevActive, nextActive };
+    }
+
 }
 
 export class Context {
@@ -251,26 +289,27 @@ export class Context {
 
     /**
      * Register a service into the current realm and effect scope.
-     * Automatically withdraws the service on scope disposal and mirrors to UP/1 bridge if attached.
+     * Mutates the live-provider stack, registers cleanup, enqueues the bridge transition BEFORE
+     * firing synchronous watchers so re-entrant provide/withdraw preserves exact causal order
+     * for both local and cross-language callers.
      */
     provide(name, value, immediate = false) {
+        if (this[kScope].disposed || (value === undefined && !immediate)) return this._proxy;
         const realm = this._realmFor(name);
-        const previous = this._store.getService(name, realm);
-        if (value !== undefined || immediate) {
-            this._store.setService(name, value, realm);
-        }
         const bridge = this[kBridge];
-        if (bridge && value !== undefined && typeof bridge.onProvide === "function") {
-            bridge.onProvide(name, value, realm);
-        }
+        const token = this._store.pushEntry(name, value, realm);
         this[kScope].add(() => {
-            if (this._store.getService(name, realm) === value) {
-                this._store.setService(name, previous, realm);
-            }
-            if (bridge && typeof bridge.onWithdraw === "function") {
-                bridge.onWithdraw(name, value, realm);
-            }
+            const { changed, nextActive } = this._store.removeEntry(name, token, realm);
+            if (!changed) return;
+            const withdrawOp =
+                bridge && typeof bridge.onWithdraw === "function"
+                    ? bridge.onWithdraw(name, value, realm, nextActive)
+                    : undefined;
+            this._store._notify(name, realm);
+            return withdrawOp;
         });
+        bridge?.onProvide?.(name, value, realm);
+        this._store._notify(name, realm);
         return this._proxy;
     }
 
@@ -324,6 +363,7 @@ export class Context {
             this[kScope],
             typeof plugin === "function" ? plugin.name || "anonymous-plugin" : plugin?.name || "plugin",
         );
+        if (childScope.disposed) return childScope;
         const childCtx = this._derive({ config, scope: childScope });
 
         const applyFn = (targetCtx) => {
@@ -388,9 +428,22 @@ export class Context {
             if (activeScope) {
                 const prev = activeScope;
                 activeScope = null;
+                boundValues = null;
                 prev.dispose();
+                if (outerScope.disposed) return;
             }
-            boundValues = current;
+            // Re-read after disposing previous scope in case a cleanup re-entrantly updated services.
+            const latest = required.map((dep) => this.get(dep));
+            if (!latest.every((val) => val !== undefined)) return;
+            if (
+                activeScope &&
+                boundValues &&
+                boundValues.length === latest.length &&
+                boundValues.every((v, i) => Object.is(v, latest[i]))
+            ) {
+                return;
+            }
+            boundValues = latest;
             activeScope = new EffectScope(this, outerScope, `inject-active(${required.join(",")})`);
             const activeCtx = this._derive({ scope: activeScope });
             if (typeof callback === "function") {

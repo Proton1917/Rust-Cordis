@@ -84,10 +84,19 @@ try {
     if (Test-Path (Join-Path $SourceDir "plugins")) {
         Copy-Item -Path (Join-Path $SourceDir "plugins\*") -Destination $PluginsDir -Recurse -Force
     }
-    foreach ($meta in @("LICENSE", "README.md", "cordis.toml")) {
+    foreach ($meta in @("LICENSE", "README.md")) {
         $metaSrc = Join-Path $SourceDir $meta
         if (Test-Path $metaSrc) {
             Copy-Item -Path $metaSrc -Destination (Join-Path $InstallDir $meta) -Force
+        }
+    }
+    $configSrc = Join-Path $SourceDir "cordis.toml"
+    $configDest = Join-Path $InstallDir "cordis.toml"
+    if (Test-Path $configSrc) {
+        if (Test-Path $configDest) {
+            Write-Host "Preserving existing $configDest"
+        } else {
+            Copy-Item -Path $configSrc -Destination $configDest
         }
     }
 

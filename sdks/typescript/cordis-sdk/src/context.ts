@@ -150,11 +150,13 @@ export class Context {
         scoped = false,
     ): Promise<void> {
         const service = new Service(provider, binding, interfaceName, scoped);
-        await this.register("provide", service, "object", {
+        const params: Record<string, unknown> = {
             interface: interfaceName,
             methods: service.methods,
             scoped,
-        });
+        };
+        if (this.scope) params.scope = this.scope;
+        await this.register("provide", service, "object", params);
     }
 
     async get<T>(

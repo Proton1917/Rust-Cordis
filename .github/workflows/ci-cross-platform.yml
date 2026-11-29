@@ -61,8 +61,10 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
-      - name: Run Rust workspace unit tests
-        run: cargo test --locked --workspace --lib -- --test-threads=2
+      - name: Run Rust workspace unit tests and process-tree tests
+        run: |
+          cargo test --locked --workspace --lib -- --test-threads=2
+          cargo test --locked -p cordis-process --tests
       - name: Build and test TypeScript SDK and JS compat host
         run: |
           npm ci --ignore-scripts --prefix sdks/typescript
@@ -76,6 +78,10 @@ jobs:
           ${{ matrix.python }} -m unittest discover -s tools/tests -p "test_release.py" -v
         env:
           PYTHONPATH: sdks/python
+      - name: Run cross-language JS compat E2E and ecosystem showcase
+        run: |
+          node tests/compat-node/e2e-cross-language.mjs
+          ${{ matrix.python }} examples/ecosystem-showcase/run_showcase.py
       - name: Build path-remapped release package and verify zero privacy leaks
         run: ${{ matrix.python }} tools/release.py ci-check --target ${{ matrix.target }}
       - name: Smoke test installed release binaries via installer script (Unix)

@@ -159,11 +159,18 @@ cp -R "$SRC_DIR/bin/." "$INSTALL_DIR/bin/"
 if [ -d "$SRC_DIR/plugins" ]; then
   cp -R "$SRC_DIR/plugins/." "$INSTALL_DIR/plugins/"
 fi
-for meta in LICENSE README.md cordis.toml; do
+for meta in LICENSE README.md; do
   if [ -f "$SRC_DIR/$meta" ]; then
     cp "$SRC_DIR/$meta" "$INSTALL_DIR/$meta"
   fi
 done
+if [ -f "$SRC_DIR/cordis.toml" ]; then
+  if [ -e "$INSTALL_DIR/cordis.toml" ]; then
+    printf 'Preserving existing %s/cordis.toml\n' "$INSTALL_DIR"
+  else
+    cp "$SRC_DIR/cordis.toml" "$INSTALL_DIR/cordis.toml"
+  fi
+fi
 chmod +x "$INSTALL_DIR/bin/cordis" "$INSTALL_DIR/bin/cordis-host" "$INSTALL_DIR/bin/cordis-dev"
 if [ -f "$INSTALL_DIR/plugins/window/cordis-window" ]; then
   chmod +x "$INSTALL_DIR/plugins/window/cordis-window"

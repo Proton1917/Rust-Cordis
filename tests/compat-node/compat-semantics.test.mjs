@@ -185,3 +185,126 @@ test("C3: Decoupled harness-style tool-registry + middleware module runs unmodif
 
     root.dispose();
 });
+
+test("C1 regression: unloading same-name providers in registration order (A then B) never resurrects disposed A", () => {
+    const root = new Context();
+    const observed = [];
+
+    root.inject(["svc"], (ctx) => {
+        const label = ctx.svc.label;
+        observed.push(`bind:${label}`);
+        ctx.effect(() => () => observed.push(`unbind:${label}`));
+    });
+
+    const scopeA = root.plugin((ctx) => {
+        ctx.provide("svc", { label: "A" });
+    });
+    assert.equal(root.svc?.label, "A");
+
+    const scopeB = root.plugin((ctx) => {
+        ctx.provide("svc", { label: "B" });
+    });
+    assert.equal(root.svc?.label, "B");
+
+    // Unload A first (while B is active) -> B must remain active
+    scopeA.dispose();
+    assert.equal(root.svc?.label, "B");
+
+    // Unload B next -> both A and B are disposed, so svc MUST be undefined and NOT resurrect A
+    scopeB.dispose();
+    assert.equal(root.svc, undefined);
+    assert.deepEqual(observed, ["bind:A", "unbind:A", "bind:B", "unbind:B"]);
+
+    root.dispose();
+});
+
+test("C1 regression: unloading same-name providers in reverse order (B then A) falls back to live A", () => {
+    const root = new Context();
+    const observed = [];
+
+    root.inject(["svc"], (ctx) => {
+        const label = ctx.svc.label;
+        observed.push(`bind:${label}`);
+        ctx.effect(() => () => observed.push(`unbind:${label}`));
+    });
+
+    const scopeA = root.plugin((ctx) => {
+        ctx.provide("svc", { label: "A" });
+    });
+    const scopeB = root.plugin((ctx) => {
+        ctx.provide("svc", { label: "B" });
+    });
+    assert.equal(root.svc?.label, "B");
+
+    // Unload B first -> A is still alive, so consumer rebinds to A
+    scopeB.dispose();
+    assert.equal(root.svc?.label, "A");
+
+    // Unload A -> svc becomes undefined
+    scopeA.dispose();
+    assert.equal(root.svc, undefined);
+    assert.deepEqual(observed, ["bind:A", "unbind:A", "bind:B", "unbind:B", "bind:A", "unbind:A"]);
+
+    root.dispose();
+});
+
+test("C1: 同步 watcher 重入时消费者使用当前存活的服务", () => {
+    const localConsumer = [];
+    const root = new Context();
+
+    const svcA = { label: "A", id: () => "A" };
+    const svcB = { label: "B", id: () => "B" };
+    let scopeB = null;
+
+    // Sync watcher observes A and immediately registers same-name B on root
+    root.inject(["svc"], (ctx) => {
+        if (ctx.svc === svcA && !scopeB) {
+            scopeB = root.plugin((bCtx) => {
+                bCtx.provide("svc", svcB);
+            });
+        }
+    });
+
+    // Independent local consumer must finish bound to B
+    root.inject(["svc"], (ctx) => {
+        const label = ctx.svc.label;
+        localConsumer.push(`bind:${label}`);
+        ctx.effect(() => () => localConsumer.push(`unbind:${label}`));
+    });
+
+    const scopeA = root.plugin((aCtx) => {
+        aCtx.provide("svc", svcA);
+    });
+
+    assert.equal(root.svc, svcB);
+    assert.equal(localConsumer[localConsumer.length - 1], "bind:B");
+
+    // Now test re-entrant withdraw: watcher observes fallback to A and immediately registers C
+    const svcC = { label: "C", id: () => "C" };
+    let scopeC = null;
+    root.inject(["svc"], (ctx) => {
+        if (ctx.svc === svcA && !scopeC) {
+            scopeC = root.plugin((cCtx) => {
+                cCtx.provide("svc", svcC);
+            });
+        }
+    });
+
+    scopeB.dispose();
+    assert.equal(root.svc, svcC);
+    assert.equal(localConsumer[localConsumer.length - 1], "bind:C");
+
+    // Re-entrant cascading withdraw: withdrawing C triggers watcher to also dispose A -> final none
+    let cascadeTriggered = false;
+    root.inject(["svc"], (ctx) => {
+        if (ctx.svc === svcA && !cascadeTriggered) {
+            cascadeTriggered = true;
+            scopeA.dispose();
+        }
+    });
+
+    scopeC.dispose();
+    assert.equal(root.svc, undefined);
+
+    root.dispose();
+});
