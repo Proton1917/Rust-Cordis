@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-11-29T03:39:29Z",
+  "updated_at": "2026-11-29T04:01:43Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "3b5c1c1b7fe63906a1a7192c18ef5de243da82679a2840d47613e09fe755e1e8",
-      "size": 211109,
-      "normalized_sha256": "3b5c1c1b7fe63906a1a7192c18ef5de243da82679a2840d47613e09fe755e1e8"
+      "sha256": "6c997fa57815d0c1cbb35668b7cc76c449be8a0387577376d9c27a45fdc96360",
+      "size": 210925,
+      "normalized_sha256": "6c997fa57815d0c1cbb35668b7cc76c449be8a0387577376d9c27a45fdc96360"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -4225,15 +4225,15 @@
     },
     "hosts/cordis-compat-node/src/bridge.mjs": {
       "role": "index",
-      "sha256": "6d4609c2efe34adfe3dd2d83f009bcfd340dab339df8485657363d15bcdbc176",
-      "size": 10700,
-      "normalized_sha256": "6d4609c2efe34adfe3dd2d83f009bcfd340dab339df8485657363d15bcdbc176"
+      "sha256": "afa0b45a4784143c931719c8f61b54fea12b2a55567d39ea5b02ee4b8c1a598b",
+      "size": 10973,
+      "normalized_sha256": "afa0b45a4784143c931719c8f61b54fea12b2a55567d39ea5b02ee4b8c1a598b"
     },
     "hosts/cordis-compat-node/src/cordis.mjs": {
       "role": "index",
-      "sha256": "8f78d5e3b84667487eb03d596d0afcd75734c1b7d75eb772a793a2ffeaa1b4d1",
-      "size": 21279,
-      "normalized_sha256": "8f78d5e3b84667487eb03d596d0afcd75734c1b7d75eb772a793a2ffeaa1b4d1"
+      "sha256": "06225fc46a3fa30e348cd3f4e36c74cae51e6c66ddda3e2d9371865f1344a420",
+      "size": 20388,
+      "normalized_sha256": "06225fc46a3fa30e348cd3f4e36c74cae51e6c66ddda3e2d9371865f1344a420"
     },
     "hosts/cordis-compat-node/src/host.mjs": {
       "role": "index",
@@ -5389,15 +5389,15 @@
     },
     "tests/compat-node/compat-semantics.test.mjs": {
       "role": "observe",
-      "sha256": "bfbb7fe928e85b0a6515f465770944d71c54da5a53c2f1ffbaa6a000583bed0a",
-      "size": 15579,
-      "normalized_sha256": "bfbb7fe928e85b0a6515f465770944d71c54da5a53c2f1ffbaa6a000583bed0a"
+      "sha256": "9b6391cf106a6c33428bc16625e6764d7d2b61a5ec31874565f21eb1b47ba688",
+      "size": 10496,
+      "normalized_sha256": "9b6391cf106a6c33428bc16625e6764d7d2b61a5ec31874565f21eb1b47ba688"
     },
     "tests/compat-node/e2e-cross-language.mjs": {
       "role": "observe",
-      "sha256": "e23b6e760dcec89222e7c8009ad962cdc4402ba156b0da36ca56bef5905e5931",
-      "size": 25625,
-      "normalized_sha256": "e23b6e760dcec89222e7c8009ad962cdc4402ba156b0da36ca56bef5905e5931"
+      "sha256": "1af5ad295b4b1c805d23513343c982f4476194f0d598155ce22bd21b6f1e294d",
+      "size": 26742,
+      "normalized_sha256": "1af5ad295b4b1c805d23513343c982f4476194f0d598155ce22bd21b6f1e294d"
     },
     "tests/dynamic-sdk/native/Cargo.lock": {
       "role": "observe",
