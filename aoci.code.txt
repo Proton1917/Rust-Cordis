@@ -7,7 +7,7 @@ AGENTS.md[SC5S]: F:介绍项目文档入口，规定 AOCI 索引初始化、读�
 CLAUDE.md[SC2T]: F:为 Claude Code 引入本仓库的代理规则 | R:code:AGENTS.md | A:@AGENTS.md | S:-
 Cargo.toml[FV7S]: F:登记 Rust 工作区（含公共生态接口与参考插件）、公开 SDK 版本依赖、仓库元数据与跨平台依赖 | R:code:crates/cordis-runtime/Cargo.toml,code:crates/cordis-sdk/Cargo.toml | A:resolver=3,edition=2024,rust-version=1.96 | S:工作区默认 publish=false，多语言基准与部分夹具使用独立工作区
 LICENSE[SZ2T]: F:保存 MIT 许可及项目和上游 Cordis 的版权声明 | R:- | A:- | S:-
-README.md[SG5T]: F:介绍可独立换代的组件运行时、三端一键安装脚本、公共生态能力、标杆 Demo 与工程开发入口 | R:code:docs/guide.md,code:docs/PROGRESS.md,code:docs/21-contributor-ecosystem-guide.md | A:- | S:-
+README.md[SG5T]: F:介绍可独立换代的组件运行时、三端安装脚本、多语言开发、综合示例与常用文档入口 | R:code:docs/guide.md,code:docs/PROGRESS.md,code:docs/21-contributor-ecosystem-guide.md | A:- | S:-
 rust-toolchain.toml[FV4T]: F:固定工作区 Rust 1.96.0 工具链与格式化和 lint 组件 | R:code:Cargo.toml | A:- | S:-
 
 ===/<repository>/benchmarks/direct-call/===
@@ -363,11 +363,11 @@ lifecycle_generated.rs[RW7S]: F:实现由 Lean 决策树生成的纤程迁移、
 15-universal-socket.md[SE7T]: F:说明核心、原生宿主与独立插件的职责、调用路径及分组演进 | R:code:docs/12-abi-v1.md,code:docs/16-up1-protocol.md | A:- | S:共享默认组属于新格式的设计，现行清单沿用原有分组语义
 16-up1-protocol.md[SN8S]: F:规定 UP/1 帧、字节与并发预算、调用时限、终态和资源所有权 | R:code:crates/cordis-up/src/rpc.rs,code:crates/cordis-up/src/codec.rs | A:- | S:Rust 写端首字节前可撤回或更新剩余时限；控制消息用保留额度保持 FIFO；回调额度至实际析构
 17-upstream-ecosystem-compat.md[SE4T]: F:说明原版 JavaScript 包兼容所需宿主语义和 C0 至 C4 专项状态 | R:code:docs/adr/0050-upstream-compat-host.md | A:- | S:-
-18-public-ecosystem-roadmap.md[SE6S]: F:规划 Rust-cordis 公共生态全景架构、E1-E4 四阶段里程碑、Lean 4 先行门禁与新对话接续入口 | R:code:docs/17-upstream-ecosystem-compat.md,code:docs/adr/0050-upstream-compat-host.md,code:docs/PROGRESS.md | A:- | S:各阶段开工前建议先跑 Lean 4 形式化验证确认基线；生态能力全由外部插件或独立宿主交付，核心零网络与零语言引擎
-19-registry-v1.md[SE5T]: F:规定 cordis-registry/v1 的 JSON/TOML 插件分发索引模式、镜像解析、SHA-256 校验与离线缓存不变量 | R:code:crates/cordis-types/src/registry.rs,code:plugins/installer/src/lib.rs | A:- | S:-
-20-js-compat-matrix.md[SE5T]: F:定义 cordis-compat-node 宿主与 Rust 核心职责边界、同宿主同步语义及跨宿主异步能力支持矩阵 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:hosts/cordis-compat-node/src/bridge.mjs,code:docs/adr/0050-upstream-compat-host.md | A:- | S:-
-21-contributor-ecosystem-guide.md[SE5T]: F:提供三端安装、多语言插件形态选择、公共 WIT 套件规范、注册表发布与跨平台排障指南 | R:code:docs/19-registry-v1.md,code:docs/20-js-compat-matrix.md,code:examples/ecosystem-showcase/README.md | A:- | S:-
-PROGRESS.md[SV6T]: F:记录各发行版组件身份、v0.3.1 修复、Windows 完整支持及公共生态 E1 至 E4 里程碑实现状态 | R:code:docs/guide.md,code:docs/18-public-ecosystem-roadmap.md | A:- | S:原生 ABI 沿用 1.2，固定入口实验沿独立门槛评价
+18-public-ecosystem-roadmap.md[SE6S]: F:说明 Rust-cordis 分发、远端安装、原版 JS 兼容与常用 WIT 接口的 E1 至 E4 实施计划与检查要求 | R:code:docs/17-upstream-ecosystem-compat.md,code:docs/adr/0050-upstream-compat-host.md,code:docs/PROGRESS.md | A:- | S:动工前先跑 Lean 4 证明检查确认基线；扩展能力由独立插件或外部宿主提供，核心不加网络与脚本引擎
+19-registry-v1.md[SE5T]: F:说明 cordis-registry/v1 的 JSON/TOML 插件索引格式、镜像源解析、SHA-256 校验与离线缓存规则 | R:code:crates/cordis-types/src/registry.rs,code:plugins/installer/src/lib.rs | A:- | S:-
+20-js-compat-matrix.md[SE5T]: F:说明 cordis-compat-node 宿主与 Rust 核心分工、同进程同步 JS 支持项及跨进程异步边界 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:hosts/cordis-compat-node/src/bridge.mjs,code:docs/adr/0050-upstream-compat-host.md | A:- | S:-
+21-contributor-ecosystem-guide.md[SE5T]: F:介绍三端命令行安装、不同语言插件选择、常用 WIT 接口、索引发布方法与三端常见问题排查 | R:code:docs/19-registry-v1.md,code:docs/20-js-compat-matrix.md,code:examples/ecosystem-showcase/README.md | A:- | S:-
+PROGRESS.md[SV6T]: F:记录各发行版组件版本、v0.3.1 修复、Windows 完整支持及 E1 至 E4 扩展状态 | R:code:docs/guide.md,code:docs/18-public-ecosystem-roadmap.md | A:- | S:原生 ABI 沿用 1.2，固定入口实验沿独立门槛评价
 context-paradigm.md[SB7S]: F:将论文中的上下文、可撤销效应、反应式依赖与插件组合映射到 Lean 和 Rust | R:code:formal/RevertibleEffects.lean,code:formal/ReactiveCoeffects.lean,code:formal/PluginPrinciple.lean,code:docs/component-ownership.md | A:- | S:业务逆操作随本次效应记录并逆序执行；选择性撤销和合并重分组分别依赖所有权或可交换条件及元数据代数规律
 guide.md[SE6S]: F:说明 v0.3.1 工程创建、部署格式、管理票据、打包和启动恢复行为 | R:code:docs/PROGRESS.md,code:docs/deployment-semantics.md | A:- | S:启动与状态查询依当前配置定位状态目录，启动候选被拒且原部署恢复时由状态查询显示错误
 deployment-semantics.md[SB7T]: F:规定部署转换、持久决定、状态缓存和调用资源所有权 | R:code:docs/01-semantics.md,code:crates/cordis-runtime/src/storage.rs,code:tools/deployment_model.py | A:- | S:检查点缓存绑定目录且同步确认后发布，持久保证要求状态目录路径已持久存在
@@ -1114,7 +1114,7 @@ fetch.rs[IN6M]: F:按主源与镜像列表回退下载注册表及产物，支�
 lib.rs[AE7L]: F:实现 cordis.installer@1.0 组件，同步 JSON/TOML 索引、校验兼容性并经 cordis.manage@2 原子热插拔 | R:code:plugins/installer/src/fetch.rs,code:plugins/installer/src/cache.rs,code:plugins/installer-api/src/lib.rs | A:InstallerComponent,Config | S:下载与哈希失败直接返回不触碰核心；升级失败由核心自动回滚并保留原安装台账，持锁期间不跨越 await
 
 ===/<repository>/hosts/cordis-compat-node/===
-README.md[SE4T]: F:说明 cordis-compat-node 原版 JS 兼容宿主的启动清单配置、接口映射与兼容矩阵入口 | R:code:hosts/cordis-compat-node/src/host.mjs,code:docs/20-js-compat-matrix.md | A:- | S:-
+README.md[SE4T]: F:说明 cordis-compat-node 兼容宿主的清单配置示例、接口映射与支持范围文档入口 | R:code:hosts/cordis-compat-node/src/host.mjs,code:docs/20-js-compat-matrix.md | A:- | S:-
 package.json[FV3T]: F:声明 cordis-compat-node 0.1.0 的 ESM 模块导出、Node 版本要求与兼容语义测试入口 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:hosts/cordis-compat-node/src/host.mjs | A:cordis-compat-node | S:-
 
 ===/<repository>/hosts/cordis-compat-node/src/===
@@ -1123,7 +1123,7 @@ cordis.mjs[LE7L]: F:实现原版 JS Cordis 的 Context、Service、plugin、inje
 host.mjs[EE7S]: F:启动独立 UP/1 Node 兼容宿主，挂钩 ESM 模块解析使原版 cordis 导入生效并映射插件为 UP/1 组件 | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:hosts/cordis-compat-node/src/cordis.mjs | A:--manifest,CORDIS_COMPAT_MANIFEST | S:优先使用同步 module.registerHooks（低版本回退 module.register）将 cordis 解析至本地兼容层，stdout 专供 UP/1 协议
 
 ===/<repository>/examples/ecosystem-showcase/===
-README.md[SE4T]: F:说明跨语言生态标杆 Demo 的四类运行形态、热替换、崩溃自愈与一键复现步骤 | R:code:examples/ecosystem-showcase/run_showcase.py,code:docs/21-contributor-ecosystem-guide.md | A:- | S:-
+README.md[SE4T]: F:说明跨语言综合示例的四种插件形态、热替换保状态、崩溃自动拉起与运行命令 | R:code:examples/ecosystem-showcase/run_showcase.py,code:docs/21-contributor-ecosystem-guide.md | A:- | S:-
 run_showcase.py[TE6L]: F:跨平台构建并运行 Rust、Python、原版 JS 与 HTTP 联合部署，实测 MCP、热替换继承、隔离存储与进程自愈 | R:code:hosts/cordis-compat-node/src/host.mjs,code:plugins/mcp/src/lib.rs,code:plugins/jobs/src/lib.rs | A:main | S:将 kv 放入独立分组以便从原生 kv-mem 跨插口热替换至 Python kv-py，并强杀 Python 进程实测自动拉起
 
 ===/<repository>/interfaces/jobs/===

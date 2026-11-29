@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-11-28T17:41:20Z",
+  "updated_at": "2026-11-29T02:11:12Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -71,15 +71,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "579dec334eb9cc97c5a3076442c4c15f1c5ddbb56da71825ab75489123d2e017",
-      "size": 5595,
-      "normalized_sha256": "579dec334eb9cc97c5a3076442c4c15f1c5ddbb56da71825ab75489123d2e017"
+      "sha256": "adec545944e51f59a4dea8452e7ece0ec2e14e69f9ab30b6012314ac71f187cf",
+      "size": 5584,
+      "normalized_sha256": "adec545944e51f59a4dea8452e7ece0ec2e14e69f9ab30b6012314ac71f187cf"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "97b94ec31fa4d6a5a253061975107a6ea7ddbfede6a0cb6ecfbad232cf5722d2",
-      "size": 210880,
-      "normalized_sha256": "97b94ec31fa4d6a5a253061975107a6ea7ddbfede6a0cb6ecfbad232cf5722d2"
+      "sha256": "efa0fe893a4295c0cc1db00f8b5f2657c2e6884fe1425cb92e71d79ced181aa3",
+      "size": 210821,
+      "normalized_sha256": "efa0fe893a4295c0cc1db00f8b5f2657c2e6884fe1425cb92e71d79ced181aa3"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -2261,33 +2261,33 @@
     },
     "docs/18-public-ecosystem-roadmap.md": {
       "role": "index",
-      "sha256": "39e582f11eb66d8355487b8552b63f1c7c14efc10445669551894fe853097411",
-      "size": 12125,
-      "normalized_sha256": "39e582f11eb66d8355487b8552b63f1c7c14efc10445669551894fe853097411"
+      "sha256": "a4fc2e252f1d87bb1ec5d65ff88b4f92100514d943f97fbdebb0a63388bfe9c1",
+      "size": 9814,
+      "normalized_sha256": "a4fc2e252f1d87bb1ec5d65ff88b4f92100514d943f97fbdebb0a63388bfe9c1"
     },
     "docs/19-registry-v1.md": {
       "role": "index",
-      "sha256": "f5531061f73899d40afd44afca20099cc0db25ce3875df93714db5b82032645d",
-      "size": 4256,
-      "normalized_sha256": "f5531061f73899d40afd44afca20099cc0db25ce3875df93714db5b82032645d"
+      "sha256": "abba2ea0210ab6fa19a9414cd25e5a9e52f0dd88897c41eef7439a5140bcc6a6",
+      "size": 4042,
+      "normalized_sha256": "abba2ea0210ab6fa19a9414cd25e5a9e52f0dd88897c41eef7439a5140bcc6a6"
     },
     "docs/20-js-compat-matrix.md": {
       "role": "index",
-      "sha256": "9ba3012af2f7041048846c1778e72a15444704a5331b3b2b46f01a6f9394f0b6",
-      "size": 3778,
-      "normalized_sha256": "9ba3012af2f7041048846c1778e72a15444704a5331b3b2b46f01a6f9394f0b6"
+      "sha256": "35f5fcf31c716bf70528db392746b17de74f54d973b15ae5a00e9f75f5047d83",
+      "size": 3557,
+      "normalized_sha256": "35f5fcf31c716bf70528db392746b17de74f54d973b15ae5a00e9f75f5047d83"
     },
     "docs/21-contributor-ecosystem-guide.md": {
       "role": "index",
-      "sha256": "4830fc547c5fb8743459ced75ec92c4802c89f3cc26587d70f9120b5ec15591d",
-      "size": 4418,
-      "normalized_sha256": "4830fc547c5fb8743459ced75ec92c4802c89f3cc26587d70f9120b5ec15591d"
+      "sha256": "63f03d4b6b36fe446df69a6447a811c7ea060cf7756de4eaa8c46ce87c56cd6c",
+      "size": 4314,
+      "normalized_sha256": "63f03d4b6b36fe446df69a6447a811c7ea060cf7756de4eaa8c46ce87c56cd6c"
     },
     "docs/PROGRESS.md": {
       "role": "index",
-      "sha256": "a8955b23d48abaa472be2088d3b6159155b1e387fa20ceabdab2a47854c56098",
-      "size": 4399,
-      "normalized_sha256": "a8955b23d48abaa472be2088d3b6159155b1e387fa20ceabdab2a47854c56098"
+      "sha256": "093fa1092a7188e669602ff18e245cbaaff9fb15118bd52e90a230a4d0f8845b",
+      "size": 4305,
+      "normalized_sha256": "093fa1092a7188e669602ff18e245cbaaff9fb15118bd52e90a230a4d0f8845b"
     },
     "docs/abi/v1-layout.txt": {
       "role": "index",
@@ -3559,9 +3559,9 @@
     },
     "examples/ecosystem-showcase/README.md": {
       "role": "index",
-      "sha256": "9ddb69752c6f8eb44ab42b2e429f0cd1f43600dc11d9f2dd70f8614f9824eabb",
-      "size": 1846,
-      "normalized_sha256": "9ddb69752c6f8eb44ab42b2e429f0cd1f43600dc11d9f2dd70f8614f9824eabb"
+      "sha256": "e13ae885e37537db699006cf458dc30876e055ccd2dd6faf8daa494c82bbae3d",
+      "size": 1610,
+      "normalized_sha256": "e13ae885e37537db699006cf458dc30876e055ccd2dd6faf8daa494c82bbae3d"
     },
     "examples/ecosystem-showcase/run_showcase.py": {
       "role": "index",
@@ -4207,9 +4207,9 @@
     },
     "hosts/cordis-compat-node/README.md": {
       "role": "index",
-      "sha256": "8b086ba9629d34039546030d6114836a19cbc2bfed33efae61078a97af253341",
-      "size": 1212,
-      "normalized_sha256": "8b086ba9629d34039546030d6114836a19cbc2bfed33efae61078a97af253341"
+      "sha256": "ec7d57d33c139f6dc249f67cd328c8a58dc13c0531f92838d5874c7017e1389e",
+      "size": 1113,
+      "normalized_sha256": "ec7d57d33c139f6dc249f67cd328c8a58dc13c0531f92838d5874c7017e1389e"
     },
     "hosts/cordis-compat-node/package.json": {
       "role": "index",
