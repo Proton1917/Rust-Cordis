@@ -364,7 +364,7 @@ lifecycle_generated.rs[RW7S]: F:实现由 Lean 决策树生成的纤程迁移、
 16-up1-protocol.md[SN8S]: F:规定 UP/1 帧、字节与并发预算、调用时限、终态和资源所有权 | R:code:crates/cordis-up/src/rpc.rs,code:crates/cordis-up/src/codec.rs | A:- | S:Rust 写端首字节前可撤回或更新剩余时限；控制消息用保留额度保持 FIFO；回调额度至实际析构
 17-upstream-ecosystem-compat.md[SE4T]: F:说明原版 JavaScript 包兼容所需宿主语义和 C0 至 C4 专项状态 | R:code:docs/adr/0050-upstream-compat-host.md | A:- | S:-
 18-public-ecosystem-roadmap.md[SE6S]: F:说明 Rust-cordis 分发、远端安装、原版 JS 兼容与常用 WIT 接口的 E1 至 E4 实施计划与检查要求 | R:code:docs/17-upstream-ecosystem-compat.md,code:docs/adr/0050-upstream-compat-host.md,code:docs/PROGRESS.md | A:- | S:动工前先跑 Lean 4 证明检查确认基线；扩展能力由独立插件或外部宿主提供，核心不加网络与脚本引擎
-19-registry-v1.md[SE5T]: F:说明 cordis-registry/v1 的 JSON/TOML 插件索引格式、镜像源解析、SHA-256 校验与离线缓存规则 | R:code:crates/cordis-types/src/registry.rs,code:plugins/installer/src/lib.rs | A:- | S:-
+19-registry-v1.md[SE5T]: F:规定插件索引、校验缓存、固定引用的来源登记与旧版本清单迁移 | R:code:crates/cordis-types/src/registry.rs,code:plugins/installer/src/lib.rs | A:- | S:旧清单丢失的历史仓库元数据保留为空，实际版本和分组来自核心
 20-js-compat-matrix.md[SE5T]: F:说明 cordis-compat-node 宿主与 Rust 核心分工、同进程同步 JS 支持项及跨进程异步边界 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:hosts/cordis-compat-node/src/bridge.mjs,code:docs/adr/0050-upstream-compat-host.md | A:- | S:-
 21-contributor-ecosystem-guide.md[SE5T]: F:介绍三端命令行安装、不同语言插件选择、常用 WIT 接口、索引发布方法与三端常见问题排查 | R:code:docs/19-registry-v1.md,code:docs/20-js-compat-matrix.md,code:examples/ecosystem-showcase/README.md | A:- | S:-
 PROGRESS.md[SV6T]: F:记录各发行版组件版本、v0.3.1 修复与 v0.4.0 三端正式版（含 Windows 支持与 E1 至 E4 扩展） | R:code:docs/guide.md,code:docs/18-public-ecosystem-roadmap.md | A:- | S:原生 ABI 沿用 1.2，固定入口实验沿独立门槛评价
@@ -1109,9 +1109,9 @@ installer.wit[FN4T]: F:以 WIT 声明跨语言 cordis.installer@1.0 接口与安
 Cargo.toml[FV4T]: F:配置 cordis-installer 动态库及原生 HTTP、哈希、归档与端到端测试依赖 | R:code:plugins/installer/src/lib.rs | A:cdylib,rlib | S:网络与归档依赖仅限于本插件，核心保持零网络依赖
 
 ===/<repository>/plugins/installer/src/===
-cache.rs[PD6M]: F:验证远端产物大小与摘要，发布离线副本、解包目录及安装器状态 | R:code:plugins/installer/src/lib.rs,code:crates/cordis-types/src/registry.rs | A:try_cached_source,verify_and_store,atomic_write_json | S:重新下载的合格副本以改名替换损坏文件；归档解包拒绝越界和链接
+cache.rs[PD6M]: F:校验离线副本并原子发布缓存文件，为当次核心安装展开经校验的归档 | R:code:plugins/installer/src/lib.rs,code:crates/cordis-types/src/registry.rs | A:InstallSource,try_cached_source,verify_and_store | S:替换损坏副本；解包拒绝越界和链接，展开目录随本次来源句柄释放
 fetch.rs[IN6M]: F:按主源与镜像列表回退下载注册表及产物，支持 file://、原生 hyper HTTP 与系统 curl HTTPS | R:code:plugins/installer/src/lib.rs | A:resolve_candidates,fetch_with_fallback,fetch_bytes | S:HTTP 重定向限制至多 5 跳，所有下载路径强制字节上限与超时控制
-lib.rs[AE7L]: F:同步插件索引、保存产物来源，按核心活动引用投影安装清单并调度安装与回滚 | R:code:plugins/installer/src/cache.rs,code:crates/cordis-sdk/src/builtin.rs,code:plugins/installer-api/src/lib.rs | A:InstallerComponent,Config | S:部署请求前提交来源；旧清单按实例与引用迁入；显式回滚按核心快照返回实际版本
+lib.rs[AE7L]: F:同步索引、固定产物来源，经核心管理服务部署插件并查询实际版本 | R:code:plugins/installer/src/cache.rs,code:crates/cordis-sdk/src/builtin.rs,code:plugins/installer-api/src/lib.rs | A:InstallerComponent,Config | S:同实例同引用保留首次来源；同组换代按实际引用查来源；旧回滚缺历史登记时采用核心包信息
 
 ===/<repository>/hosts/cordis-compat-node/===
 README.md[SE4T]: F:说明 cordis-compat-node 兼容宿主的清单配置示例、接口映射与支持范围文档入口 | R:code:hosts/cordis-compat-node/src/host.mjs,code:docs/20-js-compat-matrix.md | A:- | S:-
@@ -1184,4 +1184,4 @@ lib.rs[LE5T]: F:定义 cordis.storage@1.0 调用方隔离命名空间存储原�
 Cargo.toml[FV3T]: F:配置 cordis-storage 强隔离存储动态库的 SDK 与接口依赖 | R:code:plugins/storage/src/lib.rs | A:cdylib,rlib | S:-
 
 ===/<repository>/plugins/storage/src/===
-lib.rs[PD6M]: F:按核心调用方身份隔离键值，持有存储快照及磁盘发布权 | R:code:plugins/storage-api/src/lib.rs,code:crates/cordis-sdk/src/metadata.rs | A:StorageComponent | S:写入和删除持锁提交候选文件后发布内存版本，失败保留上次成功状态
+lib.rs[PD6M]: F:按核心调用方身份隔离键值，串行发布候选文件与内存状态 | R:code:plugins/storage-api/src/lib.rs,code:crates/cordis-sdk/src/metadata.rs | A:StorageComponent | S:先改名再发布内存；恢复优先使用实例已提交文件，文件缺席时从继承状态引入
