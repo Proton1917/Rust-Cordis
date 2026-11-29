@@ -139,10 +139,13 @@ fn caller_namespace(meta: &cordis_sdk::CborValue) -> Option<String> {
     }
 }
 
-fn load_snapshot(path: &Path) -> Result<StorageSnapshot> {
+fn load_snapshot(
+    path: &Path,
+    bootstrap: impl FnOnce() -> Result<StorageSnapshot>,
+) -> Result<StorageSnapshot> {
     match fs::read(path) {
         Ok(bytes) => cordis_sdk::decode(&bytes),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(StorageSnapshot::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => bootstrap(),
         Err(e) => Err(Error::new(1, format!("读取持久化存储失败：{e}"))),
     }
 }
@@ -170,13 +173,13 @@ impl Component for StorageComponent {
         fs::create_dir_all(&data_dir)
             .map_err(|e| Error::new(1, format!("创建存储数据目录失败：{e}")))?;
         let file_path = data_dir.join("storage.cbor");
-        let snapshot = match ctx.inherited_state()? {
+        let snapshot = load_snapshot(&file_path, || match ctx.inherited_state()? {
             Some(blob) if blob.schema() == "storage.state" && blob.version() == 1 => {
-                blob.decode::<StorageSnapshot>()?
+                blob.decode::<StorageSnapshot>()
             }
-            Some(_) => return Err(Error::new(2, "storage 需要 storage.state 版本 1")),
-            None => load_snapshot(&file_path)?,
-        };
+            Some(_) => Err(Error::new(2, "storage 需要 storage.state 版本 1")),
+            None => Ok(StorageSnapshot::default()),
+        })?;
         let frozen = Frozen::new();
         let engine = Arc::new(StorageEngine {
             state: Mutex::new(snapshot),
@@ -237,6 +240,13 @@ mod tests {
                 .put_in("instance:plugin-a", "secret-key", b"rejected".to_vec())
                 .is_err()
         );
+        assert_eq!(
+            engine
+                .get_in("instance:plugin-a", "secret-key")
+                .unwrap()
+                .unwrap(),
+            b"alpha"
+        );
         assert!(engine.delete_in("instance:plugin-a", "secret-key").is_err());
         fs::remove_dir(pending).unwrap();
         engine
@@ -257,14 +267,26 @@ mod tests {
         );
 
         // Unauthenticated caller fails closed with code 9
+        let engine = Arc::new(engine);
+        std::thread::scope(|scope| {
+            for key in ["first", "second"] {
+                let engine = &engine;
+                scope.spawn(move || {
+                    engine
+                        .put_in("parallel", key, key.as_bytes().to_vec())
+                        .unwrap()
+                });
+            }
+        });
         let anon = ScopedStorage {
-            engine: Arc::new(engine),
+            engine,
             namespace: None,
         };
         assert_eq!(anon.get("secret-key").unwrap_err().code(), 9);
 
         // Persisted snapshot survives reload
-        let reloaded = load_snapshot(&file).unwrap();
+        let reloaded = load_snapshot(&file, || Ok(StorageSnapshot::default())).unwrap();
+        assert_eq!(reloaded.namespaces["parallel"].len(), 2);
         assert_eq!(
             reloaded.namespaces["instance:plugin-a"]["secret-key"].0,
             b"alpha"

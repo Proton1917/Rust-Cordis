@@ -20,7 +20,7 @@ use installer_api::{
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -101,6 +101,9 @@ struct InstallerState {
     // 磁盘保留来源元数据；活动版本由核心快照中的实例引用决定。
     #[serde(default)]
     sources: BTreeMap<String, BTreeMap<String, InstalledRecord>>,
+    // 旧格式只保存当前版本，较早引用的仓库标签和摘要已不可恢复。
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    legacy: BTreeSet<String>,
 }
 
 struct ResolvedArtifact {
@@ -138,8 +141,15 @@ impl InstallerService {
         instance: &str,
         resolved: &ResolvedArtifact,
         reference: &str,
-        group: Option<String>,
-    ) -> Result<()> {
+    ) -> Result<InstalledRecord> {
+        let mut current = self.state.lock().unwrap();
+        if let Some(record) = current
+            .sources
+            .get(instance)
+            .and_then(|records| records.get(reference))
+        {
+            return Ok(record.clone());
+        }
         let record = InstalledRecord {
             instance: instance.to_owned(),
             plugin: resolved.plugin.clone(),
@@ -147,33 +157,63 @@ impl InstallerService {
             target: resolved.target.clone(),
             sha256: resolved.artifact.sha256.clone(),
             reference: reference.to_owned(),
-            group,
+            group: None,
         };
-        self.update_state(|state| {
-            state
-                .sources
-                .entry(instance.to_owned())
-                .or_default()
-                .insert(reference.to_owned(), record);
-        })
+        let mut next = current.clone();
+        next.sources
+            .entry(instance.to_owned())
+            .or_default()
+            .insert(reference.to_owned(), record.clone());
+        cache::atomic_write_json(&self.state_path, &next)?;
+        *current = next;
+        Ok(record)
     }
 
     fn installed(&self, snapshot: &RuntimeSnapshot) -> BTreeMap<String, InstalledRecord> {
-        let state = self.state.lock().unwrap();
+        self.state.lock().unwrap().installed(snapshot)
+    }
+}
+
+impl InstallerState {
+    fn installed(&self, snapshot: &RuntimeSnapshot) -> BTreeMap<String, InstalledRecord> {
         snapshot
             .instances
             .iter()
             .filter(|instance| instance.page_of.is_none())
             .filter_map(|instance| {
-                let record = state
-                    .sources
-                    .get(&instance.name)?
-                    .get(instance.reference.as_ref()?)?;
-                Some((instance.name.clone(), record.clone()))
+                let reference = instance.reference.as_ref()?;
+                let origins = self.sources.get(&instance.name)?;
+                let known = origins
+                    .get(reference)
+                    .or_else(|| self.sources.values().find_map(|s| s.get(reference)));
+                let mut record = match known {
+                    Some(record) => record.clone(),
+                    None if self.legacy.contains(&instance.name) => {
+                        let pkg = snapshot
+                            .available_plugins
+                            .iter()
+                            .find(|p| &p.reference == reference)?;
+                        InstalledRecord {
+                            instance: instance.name.clone(),
+                            reference: reference.clone(),
+                            plugin: pkg.name.clone(),
+                            version: pkg.version.clone(),
+                            target: String::new(),
+                            sha256: String::new(),
+                            group: None,
+                        }
+                    }
+                    None => return None,
+                };
+                record.instance.clone_from(&instance.name);
+                record.group = (!instance.group.is_empty()).then(|| instance.group.clone());
+                Some((instance.name.clone(), record))
             })
             .collect()
     }
+}
 
+impl InstallerService {
     fn resolve_artifact(&self, plugin: &str, version: Option<&str>) -> Result<ResolvedArtifact> {
         let guard = self.state.lock().unwrap();
         for cached in &guard.registries {
@@ -247,21 +287,29 @@ impl InstallerService {
         Ok(())
     }
 
-    async fn fetch_and_verify(&self, resolved: &ResolvedArtifact) -> Result<(PathBuf, bool)> {
-        if let Some(cached_path) = cache::try_cached_source(&self.data_dir, &resolved.artifact)? {
-            return Ok((cached_path, true));
-        }
-        let candidates = fetch::resolve_candidates(
-            &resolved.artifact.url,
-            resolved.index_base.as_deref(),
-            &resolved.mirrors,
-        );
-        let timeout = Duration::from_millis(self.config.download_timeout_ms);
-        let (_source_url, bytes) =
-            fetch::fetch_with_fallback(&candidates, timeout, self.config.max_artifact_bytes)
+    async fn install_source(&self, resolved: &ResolvedArtifact) -> Result<(String, bool)> {
+        let cached_source = cache::try_cached_source(&self.data_dir, &resolved.artifact)?;
+        let cached = cached_source.is_some();
+        let source = match cached_source {
+            Some(source) => source,
+            None => {
+                let candidates = fetch::resolve_candidates(
+                    &resolved.artifact.url,
+                    resolved.index_base.as_deref(),
+                    &resolved.mirrors,
+                );
+                let timeout = Duration::from_millis(self.config.download_timeout_ms);
+                let (_source_url, bytes) = fetch::fetch_with_fallback(
+                    &candidates,
+                    timeout,
+                    self.config.max_artifact_bytes,
+                )
                 .await?;
-        let local_path = cache::verify_and_store(&self.data_dir, &resolved.artifact, &bytes)?;
-        Ok((local_path, false))
+                cache::verify_and_store(&self.data_dir, &resolved.artifact, &bytes)?
+            }
+        };
+        let reference = self.manage.install(&source.path.to_string_lossy()).await?;
+        Ok((reference, cached))
     }
 
     async fn wait_ticket(&self, ticket_id: &str) -> Result<BatchOutcome> {
@@ -403,7 +451,6 @@ impl Installer for InstallerService {
 
     async fn install(&self, request: InstallRequest) -> Result<InstallOutcome> {
         let resolved = self.resolve_artifact(&request.plugin, request.version.as_deref())?;
-        let (local_path, cached) = self.fetch_and_verify(&resolved).await?;
         let config_cbor = match &request.config_json {
             Some(raw) if !raw.trim().is_empty() => {
                 let parsed: serde_json::Value = serde_json::from_str(raw)
@@ -413,13 +460,8 @@ impl Installer for InstallerService {
             _ => cordis_sdk::CborValue::Map(Vec::new()),
         };
 
-        let reference = self.manage.install(&local_path.to_string_lossy()).await?;
-        self.remember(
-            &request.instance,
-            &resolved,
-            &reference,
-            request.group.clone(),
-        )?;
+        let (reference, cached) = self.install_source(&resolved).await?;
+        let origin = self.remember(&request.instance, &resolved, &reference)?;
         let ticket = self
             .manage
             .add(
@@ -432,8 +474,8 @@ impl Installer for InstallerService {
         let outcome = self.wait_ticket(&ticket.id).await?;
         Ok(InstallOutcome {
             instance: request.instance,
-            plugin: resolved.plugin,
-            version: resolved.version,
+            plugin: origin.plugin,
+            version: origin.version,
             reference,
             ticket: ticket.id,
             state: outcome.state,
@@ -462,20 +504,14 @@ impl Installer for InstallerService {
                 })?,
         };
         let resolved = self.resolve_artifact(&plugin_name, request.version.as_deref())?;
-        let (local_path, cached) = self.fetch_and_verify(&resolved).await?;
-        let reference = self.manage.install(&local_path.to_string_lossy()).await?;
-        self.remember(
-            &request.instance,
-            &resolved,
-            &reference,
-            current.and_then(|r| r.group),
-        )?;
+        let (reference, cached) = self.install_source(&resolved).await?;
+        let origin = self.remember(&request.instance, &resolved, &reference)?;
         let ticket = self.manage.replace(&request.instance, &reference).await?;
         let outcome = self.wait_ticket(&ticket.id).await?;
         Ok(InstallOutcome {
             instance: request.instance,
-            plugin: resolved.plugin,
-            version: resolved.version,
+            plugin: origin.plugin,
+            version: origin.version,
             reference,
             ticket: ticket.id,
             state: outcome.state,
@@ -561,6 +597,7 @@ fn load_state(path: &Path) -> Result<InstallerState> {
             } = serde_json::from_slice(&bytes)
                 .map_err(|e| Error::new(2, format!("读取 installer 状态失败：{e}")))?;
             for (name, record) in installed {
+                state.legacy.insert(name.clone());
                 state
                     .sources
                     .entry(name)
