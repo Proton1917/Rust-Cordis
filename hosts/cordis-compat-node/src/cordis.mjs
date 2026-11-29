@@ -88,42 +88,47 @@ class EffectScope {
         };
     }
 
-    async disposeAsync() {
+    *takeCleanups(asynchronous) {
         if (this.disposed) return;
         this.disposed = true;
         this.active = false;
-        if (this.parent) {
-            this.parent.children.delete(this);
-        }
-        // Strict LIFO: dispose child scopes in reverse registration order first, then own effects.
+        this.parent?.children.delete(this);
         const childList = [...this.children].reverse();
         this.children.clear();
         for (const child of childList) {
-            await child.disposeAsync();
+            yield () => asynchronous ? child.disposeAsync() : child.dispose();
         }
-        const own = this.disposables.splice(0).reverse();
-        for (const cleanup of own) {
-            await cleanup();
+        yield* this.disposables.splice(0).reverse();
+    }
+
+    async disposeAsync() {
+        const errors = [];
+        for (const cleanup of this.takeCleanups(true)) {
+            try {
+                await cleanup();
+            } catch (error) {
+                errors.push(error);
+            }
         }
+        reportCleanupErrors(errors);
     }
 
     dispose() {
-        if (this.disposed) return;
-        this.disposed = true;
-        this.active = false;
-        if (this.parent) {
-            this.parent.children.delete(this);
+        const errors = [];
+        for (const cleanup of this.takeCleanups(false)) {
+            try {
+                cleanup();
+            } catch (error) {
+                errors.push(error);
+            }
         }
-        const childList = [...this.children].reverse();
-        this.children.clear();
-        for (const child of childList) {
-            child.dispose();
-        }
-        const own = this.disposables.splice(0).reverse();
-        for (const cleanup of own) {
-            cleanup();
-        }
+        reportCleanupErrors(errors);
     }
+}
+
+function reportCleanupErrors(errors) {
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, "Multiple plugin cleanups failed");
 }
 
 class RegistryStore {
@@ -319,38 +324,35 @@ export class Context {
     effect(callback) {
         if (this[kScope].disposed) return () => {};
         let cleanup;
-        const runCleanup = () => {
-            if (typeof cleanup === "function") {
-                const fn = cleanup;
-                cleanup = undefined;
-                return fn();
+        let released = false;
+        const release = () => {
+            if (released) return;
+            released = true;
+            const fn = cleanup;
+            cleanup = undefined;
+            return fn?.();
+        };
+        const remove = this[kScope].add(release);
+        const install = (fn) => {
+            if (typeof fn === "function") {
+                if (released) return fn();
+                cleanup = fn;
             }
         };
-        const remove = this[kScope].add(runCleanup);
-        const bridge = this[kBridge];
-        const result = callback(this._proxy);
-        if (typeof result === "function") {
-            cleanup = result;
-            if (bridge && typeof bridge.onEffect === "function") {
-                bridge.onEffect(() => {
-                    remove();
-                    return runCleanup();
-                });
+        try {
+            const result = callback(this._proxy);
+            if (result && typeof result.then === "function") {
+                Promise.resolve(result).then(install);
+            } else {
+                install(result);
             }
-        } else if (result && typeof result.then === "function") {
-            result.then((resolved) => {
-                if (typeof resolved === "function") {
-                    if (this[kScope].disposed) {
-                        resolved();
-                    } else {
-                        cleanup = resolved;
-                    }
-                }
-            });
+        } catch (error) {
+            remove();
+            throw error;
         }
         return () => {
             remove();
-            return runCleanup();
+            return release();
         };
     }
 
@@ -408,42 +410,19 @@ export class Context {
 
         const reconcile = () => {
             if (outerScope.disposed) return;
-            const current = required.map((dep) => this.get(dep));
-            const satisfied = current.every((val) => val !== undefined);
-            if (!satisfied) {
-                if (activeScope) {
-                    const prev = activeScope;
-                    activeScope = null;
-                    boundValues = null;
-                    prev.dispose();
-                }
-                return;
-            }
-            const unchanged =
-                activeScope &&
-                boundValues &&
-                boundValues.length === current.length &&
-                boundValues.every((v, i) => Object.is(v, current[i]));
-            if (unchanged) return;
+            // 绑定比较使用已登记的提供方；调用方视图在实际取用服务时创建。
+            const current = required.map((name) => this._store.getService(name, this._realmFor(name)));
             if (activeScope) {
+                if (boundValues.every((value, i) => Object.is(value, current[i]))) return;
                 const prev = activeScope;
                 activeScope = null;
                 boundValues = null;
                 prev.dispose();
-                if (outerScope.disposed) return;
+                // 清理回调可能同步登记服务或撤回外层作用域。
+                return reconcile();
             }
-            // Re-read after disposing previous scope in case a cleanup re-entrantly updated services.
-            const latest = required.map((dep) => this.get(dep));
-            if (!latest.every((val) => val !== undefined)) return;
-            if (
-                activeScope &&
-                boundValues &&
-                boundValues.length === latest.length &&
-                boundValues.every((v, i) => Object.is(v, latest[i]))
-            ) {
-                return;
-            }
-            boundValues = latest;
+            if (current.some((value) => value === undefined)) return;
+            boundValues = current;
             activeScope = new EffectScope(this, outerScope, `inject-active(${required.join(",")})`);
             const activeCtx = this._derive({ scope: activeScope });
             if (typeof callback === "function") {
@@ -467,18 +446,22 @@ export class Context {
     }
 
     on(event, listener) {
-        let bucket = this._store.listeners.get(event);
-        if (!bucket) {
-            bucket = new Set();
-            this._store.listeners.set(event, bucket);
-        }
-        bucket.add(listener);
-        const dispose = () => {
-            bucket.delete(listener);
-            if (bucket.size === 0) this._store.listeners.delete(event);
-        };
-        this[kScope].add(dispose);
-        return dispose;
+        return this.effect(() => {
+            const listeners = this._store.listeners;
+            let bucket = listeners.get(event);
+            if (!bucket) {
+                bucket = new Set();
+                listeners.set(event, bucket);
+            }
+            function registered(...args) {
+                return listener.apply(this, args);
+            }
+            bucket.add(registered);
+            return () => {
+                bucket.delete(registered);
+                if (bucket.size === 0) listeners.delete(event);
+            };
+        });
     }
 
     once(event, listener) {
@@ -574,8 +557,13 @@ export class Service {
     }
 
     [Symbol.for("cordis.caller")](callerCtx) {
-        return Object.create(this, {
-            ctx: { value: callerCtx, enumerable: true, configurable: true },
+        return new Proxy(this, {
+            get(target, prop, receiver) {
+                return prop === "ctx" ? callerCtx : Reflect.get(target, prop, receiver);
+            },
+            set(target, prop, value, receiver) {
+                return prop !== "ctx" && Reflect.set(target, prop, value, receiver);
+            },
         });
     }
 

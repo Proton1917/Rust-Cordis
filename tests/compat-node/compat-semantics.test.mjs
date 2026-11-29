@@ -12,6 +12,69 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Context, Service } from "../../hosts/cordis-compat-node/src/cordis.mjs";
 
+test("调用方共享计数服务，登记无关服务保留现有消费者", () => {
+    class Counter extends Service {
+        count = 0;
+        next() { return ++this.count; }
+        caller() { return this.ctx; }
+    }
+    const root = new Context();
+    const provider = root.plugin(ctx => ctx.provide("counter", new Counter(ctx)));
+    const transitions = [];
+    root.inject(["counter"], ctx => {
+        transitions.push("start");
+        assert.equal(ctx.counter.caller(), ctx);
+        assert.equal(ctx.counter.next(), 1);
+        ctx.effect(() => () => transitions.push("stop"));
+    });
+    root.provide("unrelated", {});
+    assert.equal(root.counter.next(), 2);
+    assert.equal(root.counter.caller(), root);
+    assert.deepEqual(transitions, ["start"]);
+    provider.dispose();
+    assert.deepEqual(transitions, ["start", "stop"]);
+});
+
+test("子作用域清理报错后继续撤回服务并报告原错误", async () => {
+    for (const asynchronous of [false, true]) {
+        const root = new Context();
+        const error = new Error("plugin cleanup failed");
+        const child = root.plugin(ctx => {
+            ctx.provide("widget", 42);
+            ctx.plugin(inner => inner.effect(() => asynchronous
+                ? async () => { throw error; }
+                : () => { throw error; }));
+        });
+        if (asynchronous) await assert.rejects(child.disposeAsync(), e => e === error);
+        else assert.throws(() => child.dispose(), e => e === error);
+        assert.equal(root.widget, undefined);
+    }
+});
+
+test("异步初始化期间撤销效应，随后交付的资源只清理一次", async () => {
+    const root = new Context();
+    const { promise, resolve } = Promise.withResolvers();
+    let released = 0;
+    const cancel = root.effect(() => promise);
+    cancel();
+    resolve(() => { released++; });
+    await promise;
+    assert.equal(released, 1);
+    await root.disposeAsync();
+    assert.equal(released, 1);
+});
+
+test("提前取消订阅后卸载旧插件，保留另一作用域的新订阅", () => {
+    const root = new Context();
+    let calls = 0;
+    const listen = () => { calls++; };
+    const child = root.plugin(ctx => ctx.on("ping", listen)());
+    root.on("ping", listen);
+    child.dispose();
+    root.emit("ping");
+    assert.equal(calls, 1);
+});
+
 test("C1: Service class, ctx.plugin, ctx.inject, and strict LIFO ctx.effect cleanup", async () => {
     const events = [];
 

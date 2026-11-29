@@ -142,7 +142,6 @@ export async function mountCompatPlugin({
 }) {
     const interfaceMap = pluginSpec.interfaces ?? {};
     const remoteHandles = [];
-    const jsCleanups = [];
     /** @type {Map<string, { effect: any, value: any }>} */
     const activeExports = new Map();
     /** @type {Map<string, Promise<void>>} */
@@ -201,19 +200,17 @@ export async function mountCompatPlugin({
     await upContext.effect(async (scope) => {
         await scope.defer(async () => {
             tearingDown = true;
-            if (jsRootContext) {
-                await jsRootContext.disposeAsync();
-            }
-            await Promise.allSettled([...exportQueues.values()]);
-            for (const entry of activeExports.values()) {
-                entry.effect.close();
-            }
-            activeExports.clear();
-            for (const cleanup of jsCleanups.splice(0).reverse()) {
-                await cleanup();
-            }
-            for (const remote of remoteHandles.splice(0).reverse()) {
-                remote.close();
+            try {
+                await jsRootContext?.disposeAsync();
+            } finally {
+                await Promise.allSettled([...exportQueues.values()]);
+                for (const entry of activeExports.values()) {
+                    entry.effect.close();
+                }
+                activeExports.clear();
+                for (const remote of remoteHandles.splice(0).reverse()) {
+                    remote.close();
+                }
             }
         });
     }, `compat:${pluginSpec.name}`);
@@ -236,9 +233,6 @@ export async function mountCompatPlugin({
         onProvide: publish,
         onWithdraw(logicalName, _value, realm, nextActive) {
             return publish(logicalName, nextActive, realm);
-        },
-        onEffect(cleanup) {
-            jsCleanups.push(cleanup);
         },
         onEmit() {
             // Intra-host synchronous emit stays in Node; explicit UP/1 events bridged via emit().

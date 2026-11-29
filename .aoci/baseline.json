@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-11-29T04:02:19Z",
+  "updated_at": "2026-11-29T07:54:58Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "5a1b2086fd3369345a5911701517fd321f74a23dd53eb638cd96b78698dd7283",
-      "size": 210672,
-      "normalized_sha256": "5a1b2086fd3369345a5911701517fd321f74a23dd53eb638cd96b78698dd7283"
+      "sha256": "23cd31d7acd81ed1c0cc3524c4e68eeab1d70bd81f8135e9b595d02846be9a99",
+      "size": 210759,
+      "normalized_sha256": "23cd31d7acd81ed1c0cc3524c4e68eeab1d70bd81f8135e9b595d02846be9a99"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -4225,15 +4225,15 @@
     },
     "hosts/cordis-compat-node/src/bridge.mjs": {
       "role": "index",
-      "sha256": "afa0b45a4784143c931719c8f61b54fea12b2a55567d39ea5b02ee4b8c1a598b",
-      "size": 10973,
-      "normalized_sha256": "afa0b45a4784143c931719c8f61b54fea12b2a55567d39ea5b02ee4b8c1a598b"
+      "sha256": "9a4feec825ed2039f275570ebffd2c8ee3b72c893d212baea6cf5156a04a1936",
+      "size": 10796,
+      "normalized_sha256": "9a4feec825ed2039f275570ebffd2c8ee3b72c893d212baea6cf5156a04a1936"
     },
     "hosts/cordis-compat-node/src/cordis.mjs": {
       "role": "index",
-      "sha256": "06225fc46a3fa30e348cd3f4e36c74cae51e6c66ddda3e2d9371865f1344a420",
-      "size": 20388,
-      "normalized_sha256": "06225fc46a3fa30e348cd3f4e36c74cae51e6c66ddda3e2d9371865f1344a420"
+      "sha256": "22df59cc9ff69cd329be84b8bdc648d8b0437eda7ab80680c9d415950ecf8c5a",
+      "size": 19877,
+      "normalized_sha256": "22df59cc9ff69cd329be84b8bdc648d8b0437eda7ab80680c9d415950ecf8c5a"
     },
     "hosts/cordis-compat-node/src/host.mjs": {
       "role": "index",
@@ -5389,9 +5389,9 @@
     },
     "tests/compat-node/compat-semantics.test.mjs": {
       "role": "observe",
-      "sha256": "9b6391cf106a6c33428bc16625e6764d7d2b61a5ec31874565f21eb1b47ba688",
-      "size": 10496,
-      "normalized_sha256": "9b6391cf106a6c33428bc16625e6764d7d2b61a5ec31874565f21eb1b47ba688"
+      "sha256": "4f1ffa36695191cfa57adbb9a3b29d6cb2e40c6fb3c367fbdc294b28e52b5cdb",
+      "size": 12811,
+      "normalized_sha256": "4f1ffa36695191cfa57adbb9a3b29d6cb2e40c6fb3c367fbdc294b28e52b5cdb"
     },
     "tests/compat-node/e2e-cross-language.mjs": {
       "role": "observe",

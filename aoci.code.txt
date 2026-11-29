@@ -1118,8 +1118,8 @@ README.md[SE4T]: F:说明 cordis-compat-node 兼容宿主的清单配置示例�
 package.json[FV3T]: F:声明 cordis-compat-node 0.1.0 的 ESM 模块导出、Node 版本要求与兼容语义测试入口 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:hosts/cordis-compat-node/src/host.mjs | A:cordis-compat-node | S:-
 
 ===/<repository>/hosts/cordis-compat-node/src/===
-bridge.mjs[IN7M]: F:桥接 JS 服务与 UP/1，按子作用域和接口顺序导出、撤回服务 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:sdks/typescript/cordis-sdk/src/context.ts | A:mountCompatPlugin,createRemoteProxy,createDynamicBinding | S:队列在成功或失败后归还尾项；初次错误交回激活，动态导出错误通知本组件的 internal/error 监听器
-cordis.mjs[LE7L]: F:实现 JS Context、Service、依赖监听与作用域内的服务登记和清理 | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:docs/20-js-compat-matrix.md | A:Context,Service | S:已释放作用域停止发布服务和挂载子插件；存活登记先排入桥接队列再通知同步 watcher，依赖清理后重读绑定
+bridge.mjs[IN7M]: F:按接口顺序在 JS 服务与 UP/1 间导出、撤回和路由调用 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:sdks/typescript/cordis-sdk/src/context.ts | A:mountCompatPlugin,createRemoteProxy,createDynamicBinding | S:初次导出错误交还激活，动态错误通知 internal/error。核心驱动 JS 根作用域清理，即使清理报错也等待导出队列、释放远端句柄
+cordis.mjs[LE7L]: F:实现 JS Context、Service 的调用方视图、反应式依赖和按作用域撤回的服务、事件及效应 | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:docs/20-js-compat-matrix.md | A:Context,Service | S:比较登记提供方身份，视图共享服务字段。登记先入桥接队列再通知，清理后重读绑定。子作用域先退出，清理异常留至末尾报告
 host.mjs[EE7S]: F:启动独立 UP/1 Node 兼容宿主，挂钩 ESM 模块解析使原版 cordis 导入生效并映射插件为 UP/1 组件 | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:hosts/cordis-compat-node/src/cordis.mjs | A:--manifest,CORDIS_COMPAT_MANIFEST | S:优先使用同步 module.registerHooks（低版本回退 module.register）将 cordis 解析至本地兼容层，stdout 专供 UP/1 协议
 
 ===/<repository>/examples/ecosystem-showcase/===
