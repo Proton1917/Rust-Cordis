@@ -209,15 +209,29 @@ export default class GreeterService extends Service {
 `,
     );
 
-    // Plugin 4 (cross-language child withdrawal): parent stays running while ONLY child withdraws its service!
+    // Plugin 4 (cross-language re-entrant provide + child withdrawal):
+    // Sync watcher observes initial child-A and immediately registers same-name child-B;
+    // Python consumer must bind to child-B (not stale child-A), and when child scopes dispose,
+    // Python consumer must observe withdrawal while parent stays running!
     fs.writeFileSync(
         path.join(compatDir, "parent-child.mjs"),
-        `import { Service } from "cordis";
-export default function parentPlugin(ctx) {
-    let childScope = ctx.plugin((childCtx) => {
-        childCtx.provide("childSvc", {
+        `export default function parentPlugin(ctx) {
+    let scopeB = null;
+    ctx.inject(["childSvc"], (ready) => {
+        if (ready.childSvc.ping() === "child-A" && !scopeB) {
+            scopeB = ctx.plugin((bCtx) => {
+                bCtx.provide("childSvc", {
+                    ping() {
+                        return "child-B";
+                    },
+                });
+            });
+        }
+    });
+    let scopeA = ctx.plugin((aCtx) => {
+        aCtx.provide("childSvc", {
             ping() {
-                return "child-alive";
+                return "child-A";
             },
         });
     });
@@ -226,10 +240,15 @@ export default function parentPlugin(ctx) {
             return "parent-running";
         },
         async dropChild() {
-            if (childScope) {
-                const target = childScope;
-                childScope = null;
-                await target.disposeAsync();
+            if (scopeA) {
+                const a = scopeA;
+                scopeA = null;
+                await a.disposeAsync();
+            }
+            if (scopeB) {
+                const b = scopeB;
+                scopeB = null;
+                await b.disposeAsync();
             }
             return "child-dropped";
         },
@@ -594,12 +613,13 @@ grants = { "cordis.manage@2" = ["install", "replace", "remove"] }
         assert.ok(lifoLines.includes("greeter:dispose-epoch-1"), "Old JS epoch effect must unwind on Rust kv hot-replace");
         assert.ok(lifoLines.includes("greeter:init-epoch-2"), "New JS epoch must initialize after Rust kv hot-replace");
 
-        // Verify C2 child withdrawal: parent stays active while Python consumer observes service withdrawal!
+        // Verify C2 re-entrant provide + child withdrawal: Python consumer binds to child-B (not stale child-A)
+        // and observes withdrawal when A then B child scopes dispose while parent stays active!
         assert.equal(report.c2_child_withdraw.drop_result, "child-dropped");
         assert.equal(report.c2_child_withdraw.parent_status, "parent-running");
         assert.equal(report.c2_child_withdraw.js_parent_state, "active");
         assert.equal(report.c2_child_withdraw.py_child_consumer_state, "pending");
-        assert.deepEqual(report.c2_child_withdraw.consumer_log, ["active:child-alive", "withdrawn"]);
+        assert.deepEqual(report.c2_child_withdraw.consumer_log, ["active:child-B", "withdrawn"]);
 
         console.log("E3_COMPAT_E2E_OK", JSON.stringify({
             c1_initial_states: report.c1_initial_states,

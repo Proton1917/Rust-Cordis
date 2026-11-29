@@ -147,13 +147,19 @@ export async function mountCompatPlugin({
     const activeExports = new Map();
     /** @type {Map<string, Promise<void>>} */
     const exportQueues = new Map();
-    const pendingInitial = [];
+    /** @type {Array<Promise<void>> | null} */
+    let pendingInitial = [];
     let tearingDown = false;
 
     const enqueueExport = (iface, task) => {
         const prev = exportQueues.get(iface) ?? Promise.resolve();
         const next = prev.catch(() => {}).then(task);
         exportQueues.set(iface, next);
+        next.finally(() => {
+            if (exportQueues.get(iface) === next) {
+                exportQueues.delete(iface);
+            }
+        });
         return next;
     };
 
@@ -163,6 +169,9 @@ export async function mountCompatPlugin({
         const iface = resolveInterfaceName(logicalName, interfaceMap);
         return enqueueExport(iface, async () => {
             const current = activeExports.get(iface);
+            if (!tearingDown && current && Object.is(current.value, nextValue)) {
+                return;
+            }
             if (current) {
                 activeExports.delete(iface);
                 try {
@@ -211,11 +220,17 @@ export async function mountCompatPlugin({
     const bridge = {
         onProvide(logicalName, value, realm) {
             const op = syncExport(logicalName, value, realm);
-            pendingInitial.push(op);
+            if (pendingInitial !== null) {
+                pendingInitial.push(op);
+            }
             return op;
         },
         onWithdraw(logicalName, _value, realm, nextActive) {
-            return syncExport(logicalName, nextActive, realm);
+            const op = syncExport(logicalName, nextActive, realm);
+            if (pendingInitial !== null) {
+                pendingInitial.push(op);
+            }
+            return op;
         },
         onEffect(cleanup) {
             jsCleanups.push(cleanup);
@@ -266,8 +281,14 @@ export async function mountCompatPlugin({
         throw new Error(`Compat plugin '${pluginSpec.name}' exports neither default function/Service nor apply()`);
     }
 
-    // Wait for all JS-provided services to finish registering with Rust core before apply() returns.
-    if (pendingInitial.length > 0) {
-        await Promise.all(pendingInitial);
+    // Wait for all JS-provided/withdrawn services during initial activation to settle,
+    // then release pendingInitial so subsequent dynamic registrations do not retain Promises.
+    try {
+        while (pendingInitial && pendingInitial.length > 0) {
+            const batch = pendingInitial.splice(0);
+            await Promise.all(batch);
+        }
+    } finally {
+        pendingInitial = null;
     }
 }

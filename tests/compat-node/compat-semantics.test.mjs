@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Context, Service } from "../../hosts/cordis-compat-node/src/cordis.mjs";
+import { mountCompatPlugin } from "../../hosts/cordis-compat-node/src/bridge.mjs";
 
 test("C1: Service class, ctx.plugin, ctx.inject, and strict LIFO ctx.effect cleanup", async () => {
     const events = [];
@@ -246,4 +247,206 @@ test("C1 regression: unloading same-name providers in reverse order (B then A) f
     assert.deepEqual(observed, ["bind:A", "unbind:A", "bind:B", "unbind:B", "bind:A", "unbind:A"]);
 
     root.dispose();
+});
+
+test("C1/C2 regression: re-entrant provide in sync watcher keeps causal order for local and bridge", () => {
+    const bridgeEvents = [];
+    const localConsumer = [];
+    const root = new Context({}, {
+        bridge: {
+            onProvide(name, value) {
+                bridgeEvents.push(`provide:${name}:${value.label}`);
+            },
+            onWithdraw(name, _value, _realm, nextActive) {
+                bridgeEvents.push(`withdraw:${name}->${nextActive ? nextActive.label : "none"}`);
+            },
+        },
+    });
+
+    const svcA = { label: "A", id: () => "A" };
+    const svcB = { label: "B", id: () => "B" };
+    let scopeB = null;
+
+    // Sync watcher observes A and immediately registers same-name B on root
+    root.inject(["svc"], (ctx) => {
+        if (ctx.svc === svcA && !scopeB) {
+            scopeB = root.plugin((bCtx) => {
+                bCtx.provide("svc", svcB);
+            });
+        }
+    });
+
+    // Independent local consumer must finish bound to B
+    root.inject(["svc"], (ctx) => {
+        const label = ctx.svc.label;
+        localConsumer.push(`bind:${label}`);
+        ctx.effect(() => () => localConsumer.push(`unbind:${label}`));
+    });
+
+    const scopeA = root.plugin((aCtx) => {
+        aCtx.provide("svc", svcA);
+    });
+
+    assert.equal(root.svc, svcB);
+    assert.equal(localConsumer[localConsumer.length - 1], "bind:B");
+    assert.deepEqual(bridgeEvents, ["provide:svc:A", "provide:svc:B"]);
+
+    // Now test re-entrant withdraw: watcher observes fallback to A and immediately registers C
+    const svcC = { label: "C", id: () => "C" };
+    let scopeC = null;
+    root.inject(["svc"], (ctx) => {
+        if (ctx.svc === svcA && !scopeC) {
+            scopeC = root.plugin((cCtx) => {
+                cCtx.provide("svc", svcC);
+            });
+        }
+    });
+
+    bridgeEvents.length = 0;
+    scopeB.dispose();
+    assert.equal(root.svc, svcC);
+    assert.equal(localConsumer[localConsumer.length - 1], "bind:C");
+    assert.deepEqual(bridgeEvents, ["withdraw:svc->A", "provide:svc:C"]);
+
+    // Re-entrant cascading withdraw: withdrawing C triggers watcher to also dispose A -> final none
+    let cascadeTriggered = false;
+    root.inject(["svc"], (ctx) => {
+        if (ctx.svc === svcA && !cascadeTriggered) {
+            cascadeTriggered = true;
+            scopeA.dispose();
+        }
+    });
+
+    bridgeEvents.length = 0;
+    scopeC.dispose();
+    assert.equal(root.svc, undefined);
+    assert.deepEqual(bridgeEvents, ["withdraw:svc->A", "withdraw:svc->none"]);
+
+    root.dispose();
+});
+
+test("C2 regression: mountCompatPlugin re-entrant provide/withdraw finishes on latest provider and releases initial queue", async () => {
+    const exportedLog = [];
+    const activeCoreServices = new Map();
+    const masterDefers = [];
+
+    const mockUpContext = {
+        async effect(body, label) {
+            const defers = [];
+            const providedHere = [];
+            const scope = {
+                async defer(fn) {
+                    defers.push(fn);
+                    if (label.startsWith("compat:")) masterDefers.push(fn);
+                },
+                async provide(iface, provider) {
+                    activeCoreServices.set(iface, provider);
+                    providedHere.push(iface);
+                    exportedLog.push(`core-provide:${iface}:${provider.who()}`);
+                },
+            };
+            await body(scope);
+            return {
+                async dispose() {
+                    for (const iface of providedHere.splice(0).reverse()) {
+                        activeCoreServices.delete(iface);
+                        exportedLog.push(`core-dispose:${iface}`);
+                    }
+                    for (const fn of defers.splice(0).reverse()) {
+                        await fn();
+                    }
+                },
+                close() {},
+            };
+        },
+    };
+
+    let triggerDynamicCycle = null;
+    let triggerReentryWithdraw = null;
+    const pluginModule = {
+        default(ctx) {
+            const svcA = { who: () => "A" };
+            const svcB = { who: () => "B" };
+            const svcC = { who: () => "C" };
+            let scopeB = null;
+            let scopeC = null;
+
+            ctx.inject(["svc"], (ready) => {
+                if (ready.svc === svcA && !scopeB) {
+                    scopeB = ctx.plugin((bCtx) => {
+                        bCtx.provide("svc", svcB);
+                    });
+                }
+            });
+
+            const scopeA = ctx.plugin((aCtx) => {
+                aCtx.provide("svc", svcA);
+            });
+
+            triggerReentryWithdraw = async () => {
+                ctx.inject(["svc"], (ready) => {
+                    if (ready.svc === svcA && !scopeC) {
+                        scopeC = ctx.plugin((cCtx) => {
+                            cCtx.provide("svc", svcC);
+                        });
+                    }
+                });
+                await scopeB.disposeAsync();
+            };
+
+            triggerDynamicCycle = async (label) => {
+                const s = ctx.plugin((dCtx) => {
+                    dCtx.provide("ephemeral", { who: () => label });
+                });
+                await s.disposeAsync();
+            };
+
+            ctx.effect(() => () => {
+                scopeA.dispose();
+            });
+        },
+    };
+
+    await mountCompatPlugin({
+        upContext: mockUpContext,
+        pluginModule,
+        pluginSpec: {
+            name: "reentrant-test",
+            interfaces: { svc: "compat.svc@1.0", ephemeral: "compat.ephemeral@1.0" },
+        },
+        config: {},
+    });
+
+    // After initial activation: core MUST be bound to B (not stale A)
+    assert.equal(activeCoreServices.get("compat.svc@1.0")?.who(), "B");
+    assert.deepEqual(exportedLog, [
+        "core-provide:compat.svc@1.0:A",
+        "core-dispose:compat.svc@1.0",
+        "core-provide:compat.svc@1.0:B",
+    ]);
+
+    // Re-entrant withdraw of B (watcher immediately provides C) -> core MUST end up bound to C
+    exportedLog.length = 0;
+    await triggerReentryWithdraw();
+    // Wait a tick for async export queue tail
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(activeCoreServices.get("compat.svc@1.0")?.who(), "C");
+    assert.deepEqual(exportedLog, [
+        "core-dispose:compat.svc@1.0",
+        "core-provide:compat.svc@1.0:A",
+        "core-dispose:compat.svc@1.0",
+        "core-provide:compat.svc@1.0:C",
+    ]);
+
+    // Post-activation dynamic registrations must work cleanly without retaining Promises
+    for (let i = 0; i < 20; i++) {
+        await triggerDynamicCycle(`dyn-${i}`);
+    }
+    assert.equal(activeCoreServices.has("compat.ephemeral@1.0"), false);
+
+    // Master teardown cleans everything up
+    for (const fn of masterDefers.reverse()) {
+        await fn();
+    }
+    assert.equal(activeCoreServices.size, 0);
 });

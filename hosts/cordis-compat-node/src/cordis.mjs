@@ -170,8 +170,8 @@ class RegistryStore {
         this._notify(name, realm);
     }
 
-    /** Push a live scoped provider entry; returns { token, prevActive, nextActive }. */
-    pushService(name, value, realm = "default") {
+    /** Push a live scoped provider entry without firing watchers yet; caller notifies after bridge sync. */
+    pushEntry(name, value, realm = "default") {
         const map = this.realmMap(realm);
         const prevActive = this.getService(name, realm);
         const entry = { token: Symbol(`provide:${name}`), value };
@@ -182,12 +182,18 @@ class RegistryStore {
         }
         stack.push(entry);
         const nextActive = stack[stack.length - 1].value;
-        this._notify(name, realm);
         return { token: entry.token, prevActive, nextActive };
     }
 
-    /** Remove a specific provider entry by token; never resurrects already-disposed providers. */
-    removeService(name, token, realm = "default") {
+    /** Push and immediately notify watchers. */
+    pushService(name, value, realm = "default") {
+        const result = this.pushEntry(name, value, realm);
+        this._notify(name, realm);
+        return result;
+    }
+
+    /** Remove a specific provider entry by token without firing watchers yet; caller notifies after bridge sync. */
+    removeEntry(name, token, realm = "default") {
         const map = this.realms.get(realm);
         if (!map) return { changed: false, prevActive: undefined, nextActive: undefined };
         const stack = map.get(name);
@@ -201,10 +207,16 @@ class RegistryStore {
         }
         const nextActive = stack.length > 0 ? stack[stack.length - 1].value : undefined;
         const changed = !Object.is(prevActive, nextActive);
-        if (changed) {
+        return { changed, prevActive, nextActive };
+    }
+
+    /** Remove and notify watchers if active provider changed. */
+    removeService(name, token, realm = "default") {
+        const result = this.removeEntry(name, token, realm);
+        if (result.changed) {
             this._notify(name, realm);
         }
-        return { changed, prevActive, nextActive };
+        return result;
     }
 }
 
@@ -294,29 +306,38 @@ export class Context {
 
     /**
      * Register a service into the current realm and effect scope.
-     * Uses a live-provider stack so unloading A then B never resurrects disposed A.
-     * Mirrors active provider changes and withdrawals to the UP/1 bridge if attached.
+     * Mutates the live-provider stack, registers cleanup, enqueues the bridge transition BEFORE
+     * firing synchronous watchers so re-entrant provide/withdraw preserves exact causal order
+     * for both local and cross-language callers.
      */
     provide(name, value, immediate = false) {
         const realm = this._realmFor(name);
+        const bridge = this[kBridge];
         let token = null;
-        if (value !== undefined || immediate) {
-            const pushed = this._store.pushService(name, value, realm);
+        const shouldPush = value !== undefined || immediate;
+        if (shouldPush) {
+            const pushed = this._store.pushEntry(name, value, realm);
             token = pushed.token;
-            const bridge = this[kBridge];
+        }
+        this[kScope].add(() => {
+            if (token === null) return;
+            const currentToken = token;
+            token = null;
+            const { changed, nextActive } = this._store.removeEntry(name, currentToken, realm);
+            if (!changed) return;
+            const withdrawOp =
+                bridge && typeof bridge.onWithdraw === "function"
+                    ? bridge.onWithdraw(name, value, realm, nextActive)
+                    : undefined;
+            this._store._notify(name, realm);
+            return withdrawOp;
+        });
+        if (shouldPush) {
             if (bridge && value !== undefined && typeof bridge.onProvide === "function") {
                 bridge.onProvide(name, value, realm);
             }
+            this._store._notify(name, realm);
         }
-        const bridge = this[kBridge];
-        this[kScope].add(() => {
-            if (token === null) return;
-            const { changed, nextActive } = this._store.removeService(name, token, realm);
-            token = null;
-            if (changed && bridge && typeof bridge.onWithdraw === "function") {
-                return bridge.onWithdraw(name, value, realm, nextActive);
-            }
-        });
         return this._proxy;
     }
 
@@ -434,9 +455,22 @@ export class Context {
             if (activeScope) {
                 const prev = activeScope;
                 activeScope = null;
+                boundValues = null;
                 prev.dispose();
+                if (outerScope.disposed) return;
             }
-            boundValues = current;
+            // Re-read after disposing previous scope in case a cleanup re-entrantly updated services.
+            const latest = required.map((dep) => this.get(dep));
+            if (!latest.every((val) => val !== undefined)) return;
+            if (
+                activeScope &&
+                boundValues &&
+                boundValues.length === latest.length &&
+                boundValues.every((v, i) => Object.is(v, latest[i]))
+            ) {
+                return;
+            }
+            boundValues = latest;
             activeScope = new EffectScope(this, outerScope, `inject-active(${required.join(",")})`);
             const activeCtx = this._derive({ scope: activeScope });
             if (typeof callback === "function") {
