@@ -155,11 +155,12 @@ export async function mountCompatPlugin({
         const prev = exportQueues.get(iface) ?? Promise.resolve();
         const next = prev.catch(() => {}).then(task);
         exportQueues.set(iface, next);
-        next.finally(() => {
+        const releaseQueue = () => {
             if (exportQueues.get(iface) === next) {
                 exportQueues.delete(iface);
             }
-        });
+        };
+        next.then(releaseQueue, releaseQueue);
         return next;
     };
 
@@ -217,20 +218,24 @@ export async function mountCompatPlugin({
         });
     }, `compat:${pluginSpec.name}`);
 
+    function publish(logicalName, value, realm) {
+        const op = syncExport(logicalName, value, realm);
+        if (pendingInitial !== null) {
+            pendingInitial.push(op);
+        } else {
+            // 同步登记的异步导出错误交给本组件的错误监听器。
+            op.catch(error => {
+                console.error(`[cordis-compat-node] ${pluginSpec.name} ${logicalName}:`, error);
+                return jsRootContext.parallel("internal/error", error);
+            }).catch(console.error);
+        }
+        return op;
+    }
+
     const bridge = {
-        onProvide(logicalName, value, realm) {
-            const op = syncExport(logicalName, value, realm);
-            if (pendingInitial !== null) {
-                pendingInitial.push(op);
-            }
-            return op;
-        },
+        onProvide: publish,
         onWithdraw(logicalName, _value, realm, nextActive) {
-            const op = syncExport(logicalName, nextActive, realm);
-            if (pendingInitial !== null) {
-                pendingInitial.push(op);
-            }
-            return op;
+            return publish(logicalName, nextActive, realm);
         },
         onEffect(cleanup) {
             jsCleanups.push(cleanup);

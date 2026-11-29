@@ -209,48 +209,46 @@ export default class GreeterService extends Service {
 `,
     );
 
-    // Plugin 4 (cross-language re-entrant provide + child withdrawal):
-    // Sync watcher observes initial child-A and immediately registers same-name child-B;
-    // Python consumer must bind to child-B (not stale child-A), and when child scopes dispose,
-    // Python consumer must observe withdrawal while parent stays running!
+    // Python 消费者观察同步 watcher 引起的服务重绑与最终撤回。
     fs.writeFileSync(
         path.join(compatDir, "parent-child.mjs"),
         `export default function parentPlugin(ctx) {
-    let scopeB = null;
+    const provider = label => ({ ping() { return label; } });
+    let scopeB, scopeC, retiredContext;
+    let onA = () => {
+        scopeB = ctx.plugin(child => child.provide("childSvc", provider("child-B")));
+    };
     ctx.inject(["childSvc"], (ready) => {
-        if (ready.childSvc.ping() === "child-A" && !scopeB) {
-            scopeB = ctx.plugin((bCtx) => {
-                bCtx.provide("childSvc", {
-                    ping() {
-                        return "child-B";
-                    },
-                });
-            });
-        }
+        if (ready.childSvc.ping() === "child-A") onA();
     });
-    let scopeA = ctx.plugin((aCtx) => {
-        aCtx.provide("childSvc", {
-            ping() {
-                return "child-A";
-            },
-        });
+    const scopeA = ctx.plugin(child => {
+        retiredContext = child;
+        child.provide("childSvc", provider("child-A"));
     });
     ctx.provide("parentCtrl", {
         status() {
             return "parent-running";
         },
+        async replaceChild() {
+            onA = () => {
+                scopeC = ctx.plugin(child => child.provide("childSvc", provider("child-C")));
+            };
+            await scopeB.disposeAsync();
+            return ctx.childSvc.ping();
+        },
         async dropChild() {
-            if (scopeA) {
-                const a = scopeA;
-                scopeA = null;
-                await a.disposeAsync();
-            }
-            if (scopeB) {
-                const b = scopeB;
-                scopeB = null;
-                await b.disposeAsync();
-            }
+            let withdrawn;
+            onA = () => { withdrawn = scopeA.disposeAsync(); };
+            await scopeC.disposeAsync();
+            await withdrawn;
+            await Promise.resolve().then(() => retiredContext.provide("childSvc", provider("late")));
             return "child-dropped";
+        },
+        async rejectedExport() {
+            const failure = new Promise(resolve => ctx.once("internal/error", error => resolve(error.message)));
+            const attempt = ctx.plugin(child => child.provide("undeclared", provider("rejected")));
+            try { return await failure; }
+            finally { await attempt.disposeAsync(); }
         },
     });
 }
@@ -366,9 +364,6 @@ async def apply_echo(ctx, config):
 child_consumer_log = pathlib.Path(${JSON.stringify(path.join(work, "py-child-consumer.log"))})
 async def apply_child_consumer(ctx, config):
     svc = await ctx.get("compat.child-svc@1.0", wit)
-    pong = await svc.invoke("compat.child-svc@1.0", "ping", [])
-    with child_consumer_log.open("a", encoding="utf-8") as f:
-        f.write(f"active:{pong}\\n")
     async def body(scope):
         async def cleanup(_c):
             svc.close()
@@ -376,6 +371,9 @@ async def apply_child_consumer(ctx, config):
                 f.write("withdrawn\\n")
         await scope.defer(cleanup)
     await ctx.effect(body, "py-child-consumer")
+    pong = await svc.invoke("compat.child-svc@1.0", "ping", [])
+    with child_consumer_log.open("a", encoding="utf-8") as f:
+        f.write(f"active:{pong}\\n")
 
 probe_runs = 0
 async def apply_probe(ctx, config):
@@ -475,13 +473,23 @@ async def run_driver(ctx):
         await wait_instance_state(rt, "py-child-consumer", "active")
         parent_ctrl = await ctx.get("compat.parent-ctrl@1.0", wit)
         try:
+            rebound = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "replace_child", [])
+            for _ in range(200):
+                if child_consumer_log.exists() and "active:child-C" in child_consumer_log.read_text(encoding="utf-8").splitlines():
+                    break
+                await asyncio.sleep(0.05)
+            else:
+                raise RuntimeError("Python 未收到重入登记的 child-C")
             drop_res = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "drop_child", [])
+            export_error = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "rejected_export", [])
             parent_status = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "status", [])
         finally:
             parent_ctrl.close()
         snap_child_withdrawn = await wait_instance_state(rt, "py-child-consumer", "pending")
         result["c2_child_withdraw"] = {
             "drop_result": drop_res,
+            "local_rebind": rebound,
+            "export_error": export_error,
             "parent_status": parent_status,
             "js_parent_state": next(i["state"] for i in snap_child_withdrawn["instances"] if i["name"] == "js-parent"),
             "py_child_consumer_state": next(i["state"] for i in snap_child_withdrawn["instances"] if i["name"] == "py-child-consumer"),
@@ -613,13 +621,18 @@ grants = { "cordis.manage@2" = ["install", "replace", "remove"] }
         assert.ok(lifoLines.includes("greeter:dispose-epoch-1"), "Old JS epoch effect must unwind on Rust kv hot-replace");
         assert.ok(lifoLines.includes("greeter:init-epoch-2"), "New JS epoch must initialize after Rust kv hot-replace");
 
-        // Verify C2 re-entrant provide + child withdrawal: Python consumer binds to child-B (not stale child-A)
-        // and observes withdrawal when A then B child scopes dispose while parent stays active!
+        // 子作用域的迟到回调与无效导出均保留父组件及同宿主连接。
         assert.equal(report.c2_child_withdraw.drop_result, "child-dropped");
+        assert.equal(report.c2_child_withdraw.local_rebind, "child-C");
         assert.equal(report.c2_child_withdraw.parent_status, "parent-running");
         assert.equal(report.c2_child_withdraw.js_parent_state, "active");
         assert.equal(report.c2_child_withdraw.py_child_consumer_state, "pending");
-        assert.deepEqual(report.c2_child_withdraw.consumer_log, ["active:child-B", "withdrawn"]);
+        assert.match(report.c2_child_withdraw.export_error, /提供接口需要在组件描述符中声明/);
+        const observed = report.c2_child_withdraw.consumer_log;
+        assert.equal(observed[0], "active:child-B");
+        assert.ok(observed.includes("active:child-C"));
+        assert.equal(observed.at(-1), "withdrawn");
+        assert.ok(!observed.includes("active:late"));
 
         console.log("E3_COMPAT_E2E_OK", JSON.stringify({
             c1_initial_states: report.c1_initial_states,

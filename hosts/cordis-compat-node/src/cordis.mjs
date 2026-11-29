@@ -68,9 +68,9 @@ class EffectScope {
         this.label = label;
         this.disposables = [];
         this.children = new Set();
-        this.disposed = false;
-        this.active = true;
-        if (parent) {
+        this.disposed = parent?.disposed ?? false;
+        this.active = !this.disposed;
+        if (parent && !this.disposed) {
             parent.children.add(this);
         }
     }
@@ -173,7 +173,6 @@ class RegistryStore {
     /** Push a live scoped provider entry without firing watchers yet; caller notifies after bridge sync. */
     pushEntry(name, value, realm = "default") {
         const map = this.realmMap(realm);
-        const prevActive = this.getService(name, realm);
         const entry = { token: Symbol(`provide:${name}`), value };
         let stack = map.get(name);
         if (!stack) {
@@ -181,15 +180,7 @@ class RegistryStore {
             map.set(name, stack);
         }
         stack.push(entry);
-        const nextActive = stack[stack.length - 1].value;
-        return { token: entry.token, prevActive, nextActive };
-    }
-
-    /** Push and immediately notify watchers. */
-    pushService(name, value, realm = "default") {
-        const result = this.pushEntry(name, value, realm);
-        this._notify(name, realm);
-        return result;
+        return entry.token;
     }
 
     /** Remove a specific provider entry by token without firing watchers yet; caller notifies after bridge sync. */
@@ -210,14 +201,6 @@ class RegistryStore {
         return { changed, prevActive, nextActive };
     }
 
-    /** Remove and notify watchers if active provider changed. */
-    removeService(name, token, realm = "default") {
-        const result = this.removeEntry(name, token, realm);
-        if (result.changed) {
-            this._notify(name, realm);
-        }
-        return result;
-    }
 }
 
 export class Context {
@@ -311,19 +294,12 @@ export class Context {
      * for both local and cross-language callers.
      */
     provide(name, value, immediate = false) {
+        if (this[kScope].disposed || (value === undefined && !immediate)) return this._proxy;
         const realm = this._realmFor(name);
         const bridge = this[kBridge];
-        let token = null;
-        const shouldPush = value !== undefined || immediate;
-        if (shouldPush) {
-            const pushed = this._store.pushEntry(name, value, realm);
-            token = pushed.token;
-        }
+        const token = this._store.pushEntry(name, value, realm);
         this[kScope].add(() => {
-            if (token === null) return;
-            const currentToken = token;
-            token = null;
-            const { changed, nextActive } = this._store.removeEntry(name, currentToken, realm);
+            const { changed, nextActive } = this._store.removeEntry(name, token, realm);
             if (!changed) return;
             const withdrawOp =
                 bridge && typeof bridge.onWithdraw === "function"
@@ -332,12 +308,8 @@ export class Context {
             this._store._notify(name, realm);
             return withdrawOp;
         });
-        if (shouldPush) {
-            if (bridge && value !== undefined && typeof bridge.onProvide === "function") {
-                bridge.onProvide(name, value, realm);
-            }
-            this._store._notify(name, realm);
-        }
+        bridge?.onProvide?.(name, value, realm);
+        this._store._notify(name, realm);
         return this._proxy;
     }
 
@@ -391,6 +363,7 @@ export class Context {
             this[kScope],
             typeof plugin === "function" ? plugin.name || "anonymous-plugin" : plugin?.name || "plugin",
         );
+        if (childScope.disposed) return childScope;
         const childCtx = this._derive({ config, scope: childScope });
 
         const applyFn = (targetCtx) => {
