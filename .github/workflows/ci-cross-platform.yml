@@ -92,8 +92,7 @@ jobs:
           STAGE="$RUNNER_TEMP/cordis-install-test"
           sh scripts/install.sh --version ci-check --dir "$STAGE/dist" --base-url "file://$PWD/target/releases/ci-check/${{ matrix.target }}" --no-modify-path
           export PATH="$STAGE/dist/bin:$PATH"
-          cordis version
-          cordis-dev version
+          python3 tools/release/smoke.py "$STAGE/dist"
           cordis new "$STAGE/sample" --sdk-path "$PWD/crates/cordis-sdk"
           cordis new-plugin hello --rust --project "$STAGE/sample"
       - name: Smoke test installed release binaries via installer script (Windows)
@@ -105,8 +104,8 @@ jobs:
           $fileUrl = ([Uri]$relDir).AbsoluteUri
           & scripts/install.ps1 -Version ci-check -InstallDir (Join-Path $stage "dist") -BaseUrl $fileUrl -NoModifyPath
           $env:PATH = "$(Join-Path $stage 'dist\bin');$env:PATH"
-          cordis.exe version
-          cordis-dev.exe version
+          python tools/release/smoke.py (Join-Path $stage "dist")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cordis.exe new (Join-Path $stage "sample") --sdk-path (Resolve-Path "crates/cordis-sdk").Path
           cordis.exe new-plugin hello --rust --project (Join-Path $stage "sample")
       - name: Preserve smoke-tested release candidate

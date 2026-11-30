@@ -36,3 +36,5 @@ command = ["node", "/path/to/hosts/cordis-compat-node/src/host.mjs", "--manifest
 ```
 
 支持哪些原版写法、跨进程调用有什么限制，详见 [支持范围说明](../../docs/20-js-compat-matrix.md)。
+
+组件名依次取清单的 `name`、模块导出名称、入口文件名（去掉扩展名）。单个服务可写作 `"inject": "kv"` 或 `"provides": "greeter"`，多个服务使用数组。需要指定接口版本或可选依赖时，使用示例中的对象写法。

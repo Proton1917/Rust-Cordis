@@ -144,7 +144,7 @@ fn write_py_tool(
     let script = format!(
         r#"import asyncio, json, os, pathlib, sys
 sys.path.insert(0, {sdk})
-from cordis_sdk import Component, run
+from cordis_sdk import Component, CordisError, run
 import cordis_sdk.wit as wit
 
 class ToolBinding:
@@ -185,6 +185,15 @@ async def apply(ctx, config):
     }}
     handler_tag = ctx.service("cordis.mcp-tool@1.0", object(), ToolBinding)
     reg_id = await mcp.invoke("cordis.mcp@1.0", "register_tool", [spec, handler_tag])
+    bad_handler = ctx.service("cordis.mcp-tool@1.0", object(), ToolBinding)
+    try:
+        await mcp.invoke("cordis.mcp@1.0", "register_tool",
+                         [{{**spec, "input_schema_json": "invalid json"}}, bad_handler])
+    except CordisError as err:
+        if err.code != 2:
+            raise
+    else:
+        raise RuntimeError("无效的参数声明覆盖了已登记的工具")
 
     async def body(scope):
         async def cleanup(_c):
@@ -348,6 +357,7 @@ run("swapper", [Component(name="swapper", inject={{"cordis.manage@2.0": True}}, 
     )
     .await;
     assert_eq!(init["result"]["protocolVersion"], "2024-11-05");
+    assert_ne!(init["result"]["capabilities"]["tools"]["listChanged"], true);
     let (status, body) = mcp_post(
         &mcp_addr,
         json!({"jsonrpc":"2.0","method":"notifications/initialized"}),

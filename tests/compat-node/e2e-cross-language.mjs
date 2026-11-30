@@ -217,8 +217,8 @@ export default class GreeterService extends Service {
 
     // Python 消费者观察同步 watcher 引起的服务重绑与最终撤回。
     fs.writeFileSync(
-        path.join(compatDir, "parent-child.mjs"),
-        `export default function parentPlugin(ctx) {
+        path.join(compatDir, "js-parent.mjs"),
+        `export function apply(ctx) {
     const provider = label => ({ ping() { return label; } });
     let scopeB, scopeC, retiredContext;
     let onA = () => {
@@ -277,7 +277,7 @@ export default class GreeterService extends Service {
                     {
                         name: "js-base",
                         entry: "./base.mjs",
-                        provides: ["base"],
+                        provides: "base",
                         interfaces: { base: "compat.base@1.0" },
                     },
                     {
@@ -304,8 +304,7 @@ export default class GreeterService extends Service {
                         },
                     },
                     {
-                        name: "js-parent",
-                        entry: "./parent-child.mjs",
+                        entry: "./js-parent.mjs",
                         provides: ["parentCtrl", "childSvc"],
                         interfaces: {
                             parentCtrl: "compat.parent-ctrl@1.0",

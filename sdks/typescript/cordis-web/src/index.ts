@@ -38,7 +38,8 @@ export function connect(options: Options): {close(): void; completed: Promise<vo
                 if (!response.ok) throw new CordisError(response.status, "读取网页插件清单失败");
                 const entries = await response.json() as Entry[];
                 const url = new URL(options.endpoint ?? "/_cordis/socket", location.href);
-                url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+                if (url.protocol === "https:") url.protocol = "wss:";
+                else if (url.protocol === "http:") url.protocol = "ws:";
                 const websocket = new WebSocket(url, ["cordis-up1", `cordis-token.${token}`]);
                 current = new Socket(websocket, DEFAULT_LIMITS.maxFrame, DEFAULT_LIMITS.queueCapacity);
                 runtime = new WebRuntime(current);

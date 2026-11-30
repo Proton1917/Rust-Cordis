@@ -164,7 +164,7 @@ impl JobsStore {
         None
     }
 
-    fn finish_job(&self, id: &str, result: std::result::Result<String, String>) {
+    fn finish_job(&self, id: &str, result: std::result::Result<String, JobError>) {
         let mut guard = self.state.lock().unwrap();
         if let Some(job) = guard.jobs.get_mut(id) {
             if job.info.state == "cancelled" {
@@ -177,13 +177,16 @@ impl JobsStore {
                     job.info.error = None;
                 }
                 Err(problem) => {
-                    if job.info.attempt <= job.max_retries {
+                    let retry = matches!(problem, JobError::Execution(_))
+                        && job.info.attempt <= job.max_retries
+                        && job.info.attempt < u32::MAX;
+                    let (JobError::Input(message) | JobError::Execution(message)) = problem;
+                    job.info.error = Some(message);
+                    if retry {
                         job.info.state = "queued".into();
-                        job.info.error = Some(problem);
                         guard.queue.push_back(id.to_owned());
                     } else {
                         job.info.state = "failed".into();
-                        job.info.error = Some(problem);
                     }
                 }
             }
@@ -191,21 +194,26 @@ impl JobsStore {
     }
 }
 
-fn execute_builtin_job(kind: &str, payload_json: &str) -> std::result::Result<String, String> {
-    let payload: serde_json::Value =
-        serde_json::from_str(payload_json).map_err(|e| format!("无效 payload_json：{e}"))?;
+enum JobError {
+    Input(String),
+    Execution(String),
+}
+
+fn execute_builtin_job(kind: &str, payload_json: &str) -> std::result::Result<String, JobError> {
+    let payload: serde_json::Value = serde_json::from_str(payload_json)
+        .map_err(|e| JobError::Input(format!("无效 payload_json：{e}")))?;
     match kind {
         "echo" => Ok(serde_json::json!({ "kind": "echo", "payload": payload }).to_string()),
         "word-count" => {
             let text = payload
                 .get("text")
                 .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
+                .ok_or_else(|| JobError::Input("word-count 需要字符串字段 text".into()))?;
             let words = text.split_whitespace().count();
             Ok(serde_json::json!({ "words": words, "chars": text.chars().count() }).to_string())
         }
-        "fail" => Err("simulated job failure".into()),
-        other => Ok(serde_json::json!({ "kind": other, "accepted": payload }).to_string()),
+        "fail" => Err(JobError::Execution("simulated job failure".into())),
+        other => Err(JobError::Input(format!("未知作业类型：{other}"))),
     }
 }
 
@@ -319,6 +327,31 @@ cordis_sdk::export_plugin!(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejected_work_has_an_error_instead_of_a_result() {
+        let store = JobsStore::restore(JobsSnapshot::default());
+        for (kind, payload, diagnostic) in [
+            ("word-cout", r#"{"text":"hello"}"#, "word-cout"),
+            ("word-count", r#"{"message":"hello"}"#, "text"),
+        ] {
+            let id = store
+                .submit_for(
+                    "instance:alpha",
+                    JobSpec {
+                        kind: kind.into(),
+                        payload_json: payload.into(),
+                        max_retries: 2,
+                    },
+                )
+                .unwrap();
+            assert!(store.run_next());
+            let job = store.status_for("instance:alpha", &id).unwrap().unwrap();
+            assert_eq!(job.state, "failed");
+            assert!(job.result_json.is_none());
+            assert!(job.error.unwrap().contains(diagnostic));
+        }
+    }
 
     #[test]
     fn jobs_isolate_callers_and_process_word_count() {

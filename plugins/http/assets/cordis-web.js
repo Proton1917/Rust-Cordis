@@ -3630,7 +3630,8 @@ function connect(options) {
         if (!response.ok) throw new CordisError(response.status, "\u8BFB\u53D6\u7F51\u9875\u63D2\u4EF6\u6E05\u5355\u5931\u8D25");
         const entries = await response.json();
         const url = new URL(options.endpoint ?? "/_cordis/socket", location.href);
-        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+        if (url.protocol === "https:") url.protocol = "wss:";
+        else if (url.protocol === "http:") url.protocol = "ws:";
         const websocket = new WebSocket(url, ["cordis-up1", `cordis-token.${token}`]);
         current = new Socket(websocket, DEFAULT_LIMITS.maxFrame, DEFAULT_LIMITS.queueCapacity);
         runtime = new WebRuntime(current);

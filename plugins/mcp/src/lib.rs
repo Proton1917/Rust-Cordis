@@ -14,7 +14,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use cordis_sdk::{builtin::DataDir, caller as parse_caller, prelude::*};
+use cordis_sdk::{builtin::DataDir, prelude::*};
 use mcp_api::{Mcp, McpTool, ToolResult, ToolSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
@@ -57,6 +57,7 @@ impl Default for Config {
 
 struct RegisteredTool {
     spec: ToolSpec,
+    input_schema: Value,
     handler: Service<dyn McpTool>,
 }
 
@@ -72,11 +73,23 @@ impl ToolRegistry {
         if spec.name.trim().is_empty() {
             return Err(Error::new(2, "MCP 工具名不能为空"));
         }
+        let input_schema: Value = serde_json::from_str(&spec.input_schema_json)
+            .map_err(|e| Error::new(2, format!("工具 {} 的 inputSchema 无效：{e}", spec.name)))?;
+        if input_schema.get("type").and_then(Value::as_str) != Some("object") {
+            return Err(Error::new(
+                2,
+                format!("工具 {} 的 inputSchema 需要对象类型", spec.name),
+            ));
+        }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-        self.by_id
-            .lock()
-            .unwrap()
-            .insert(id, RegisteredTool { spec, handler });
+        self.by_id.lock().unwrap().insert(
+            id,
+            RegisteredTool {
+                spec,
+                input_schema,
+                handler,
+            },
+        );
         Ok(id)
     }
 
@@ -91,13 +104,13 @@ impl ToolRegistry {
         }
     }
 
-    fn list_specs(&self) -> Vec<ToolSpec> {
+    fn list<T>(&self, project: impl Fn(&RegisteredTool) -> T) -> Vec<T> {
         let map = self.by_id.lock().unwrap();
-        let mut latest = BTreeMap::<String, ToolSpec>::new();
+        let mut latest = BTreeMap::new();
         for entry in map.values() {
-            latest.insert(entry.spec.name.clone(), entry.spec.clone());
+            latest.insert(&entry.spec.name, entry);
         }
-        latest.into_values().collect()
+        latest.into_values().map(project).collect()
     }
 
     fn lookup_handler(&self, name: &str) -> Option<Service<dyn McpTool>> {
@@ -143,7 +156,7 @@ impl Mcp for ScopedMcp {
     }
 
     fn list_tools(&self) -> Result<Vec<ToolSpec>> {
-        Ok(self.registry.list_specs())
+        Ok(self.registry.list(|tool| tool.spec.clone()))
     }
 
     async fn call_tool(&self, name: &str, arguments_json: &str) -> Result<ToolResult> {
@@ -216,7 +229,7 @@ impl JsonRpcResponse {
 }
 
 async fn handle_health(State(state): State<HttpState>) -> Json<Value> {
-    let tools = state.registry.list_specs();
+    let tools = state.registry.list(|_| ());
     Json(json!({
         "status": "ok",
         "server": state.server_name,
@@ -244,7 +257,7 @@ async fn handle_mcp(State(state): State<HttpState>, Json(req): Json<JsonRpcReque
             json!({
                 "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {
-                    "tools": { "listChanged": true }
+                    "tools": {}
                 },
                 "serverInfo": {
                     "name": state.server_name,
@@ -254,20 +267,13 @@ async fn handle_mcp(State(state): State<HttpState>, Json(req): Json<JsonRpcReque
         ),
         "ping" => JsonRpcResponse::ok(req.id, json!({})),
         "tools/list" => {
-            let tools: Vec<Value> = state
-                .registry
-                .list_specs()
-                .into_iter()
-                .map(|spec| {
-                    let input_schema: Value = serde_json::from_str(&spec.input_schema_json)
-                        .unwrap_or_else(|_| json!({ "type": "object" }));
-                    json!({
-                        "name": spec.name,
-                        "description": spec.description,
-                        "inputSchema": input_schema,
-                    })
+            let tools = state.registry.list(|tool| {
+                json!({
+                    "name": tool.spec.name,
+                    "description": tool.spec.description,
+                    "inputSchema": tool.input_schema,
                 })
-                .collect();
+            });
             JsonRpcResponse::ok(req.id, json!({ "tools": tools }))
         }
         "tools/call" => {
@@ -380,8 +386,7 @@ impl Component for McpServerComponent {
             registry: registry.clone(),
             owned_ids: Mutex::new(Vec::new()),
         });
-        ctx.provide_scoped::<dyn Mcp>(Scoped::new(base, move |meta: cordis_sdk::CborValue| {
-            let _ = parse_caller(&meta);
+        ctx.provide_scoped::<dyn Mcp>(Scoped::new(base, move |_: cordis_sdk::CborValue| {
             Ok(Arc::new(ScopedMcp {
                 registry: registry.clone(),
                 owned_ids: Mutex::new(Vec::new()),

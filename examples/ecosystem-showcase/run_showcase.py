@@ -73,16 +73,6 @@ def wait_file(path: Path, proc: subprocess.Popen, stderr_path: Path, timeout: fl
         time.sleep(0.05)
 
 
-def read_status(work: Path) -> dict | None:
-    status_file = work / "state/status.json"
-    if not status_file.is_file():
-        return None
-    try:
-        return json.loads(status_file.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-
-
 def main() -> None:
     started = time.monotonic()
     debug_dir = build_artifacts()
@@ -121,7 +111,7 @@ def main() -> None:
         encoding="utf-8",
     )
     (work / "plugins/py-ai-tool/main.py").write_text(
-        f"""import json, os, pathlib, sys
+        f"""import asyncio, json, os, pathlib, sys
 sys.path.insert(0, {json.dumps(str(PYTHON_SDK))})
 from cordis_sdk import Component, run
 import cordis_sdk.wit as wit
@@ -135,15 +125,25 @@ class SummarizeBinding:
     async def dispatch(provider, transport, interface, method, args):
         if method == "invoke":
             parsed = json.loads(args[0]) if args and args[0] else {{}}
-            text = str(parsed.get("text", ""))
-            words = text.split()
-            job_id = await provider["jobs"].invoke("cordis.jobs@1.0", "submit", [{{
+            jobs = provider["jobs"]
+            job_id = await jobs.invoke("cordis.jobs@1.0", "submit", [{{
                 "kind": "word-count",
-                "payload_json": json.dumps({{"text": text}}),
+                "payload_json": json.dumps(parsed),
                 "max_retries": 0,
             }}])
+            async with asyncio.timeout(10):
+                while True:
+                    job = await jobs.invoke("cordis.jobs@1.0", "status", [job_id])
+                    if job is None:
+                        raise RuntimeError(f"作业 {{job_id}} 的记录缺失")
+                    if job["state"] == "succeeded":
+                        result = json.loads(job["result_json"])
+                        break
+                    if job["state"] not in ("queued", "running"):
+                        raise RuntimeError(job["error"] or job["state"])
+                    await asyncio.sleep(0.025)
             return {{
-                "content_json": json.dumps({{"words": len(words), "pid": os.getpid(), "job_id": job_id}}),
+                "content_json": json.dumps({{**result, "pid": os.getpid(), "job_id": job_id}}),
                 "is_error": False,
             }}
         raise RuntimeError(f"unknown method {{method}}")
@@ -154,8 +154,8 @@ async def apply(ctx, config):
     jobs = await ctx.get("cordis.jobs@1.0", wit)
     spec = {{
         "name": "py_summarize",
-        "description": "Summarize text in Python and enqueue a Rust job",
-        "input_schema_json": json.dumps({{"type": "object", "properties": {{"text": {{"type": "string"}}}}}}),
+        "description": "Count words and characters with the Rust jobs service",
+        "input_schema_json": json.dumps({{"type": "object", "properties": {{"text": {{"type": "string"}}}}, "required": ["text"]}}),
     }}
     tag = ctx.service("cordis.mcp-tool@1.0", {{"jobs": jobs}}, SummarizeBinding)
     reg_id = await mcp.invoke("cordis.mcp@1.0", "register_tool", [spec, tag])
@@ -453,11 +453,12 @@ grants = {{ "cordis.manage@2" = ["install", "replace"] }}
             time.sleep(0.1)
         assert healed_pid is not None, f"Python 进程崩溃后未自愈恢复（原 PID={pid_before}）"
 
-        # 5. 检查健康接口与运行快照
-        health_code, health_body = http_get(f"http://{mcp_addr}/health")
-        assert health_code == 200
-        status = read_status(work)
-        assert status is not None
+        # 从 HTTP 插件自己的监听地址读取它提供的页面。
+        http_listener = work / "state/data/http/listeners/http.json"
+        wait_file(http_listener, proc, stderr_path, timeout=10)
+        http_addr = json.loads(http_listener.read_text(encoding="utf-8"))["bound"]
+        http_status, page = http_get(f"http://{http_addr}/")
+        assert http_status == 200 and "/_cordis/cordis-web.js" in page
 
         elapsed = round(time.monotonic() - started, 2)
         print(
@@ -470,7 +471,7 @@ grants = {{ "cordis.manage@2" = ["install", "replace"] }}
                     "py_pid_healed": healed_pid,
                     "js_compat_after_kv_swap": swap_data["probes"][1]["loaded"],
                     "storage_isolated": swap_data["probes"][1]["storage"],
-                    "mcp_health": json.loads(health_body),
+                    "http_page_status": http_status,
                 },
                 ensure_ascii=False,
             ),

@@ -61,7 +61,7 @@ HTTP 默认页面已经加载 `/_cordis/session.js` 并调用 `connect`。自定
 | 选项 | 类型 | 缺省值 | 含义 |
 |---|---|---|---|
 | `token` | `string` | 调用方提供 | 当前 HTTP 激活的会话令牌 |
-| `endpoint` | `string` | `/_cordis/socket` | WebSocket 端点，协议随页面的 HTTP/HTTPS 转为 WS/WSS |
+| `endpoint` | `string` | `/_cordis/socket` | 相对地址沿用页面协议，HTTP/HTTPS 地址转为 WS/WSS，显式的 WS/WSS 地址沿用指定协议 |
 | `manifest` | `string` | `/_cordis/manifest.json` | 当前网页模块清单的地址 |
 | `reconnectAttempts` | `number` | `20` | 初次连接之后的重连次数上限 |
 | `reconnectDelayMs` | `number` | `500` | 相邻连接尝试之间的等待，单位毫秒 |

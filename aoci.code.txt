@@ -654,7 +654,7 @@ lib.rs[DN5S]: F:实现原生 HTTP 请求回显与使用实例数据目录的流�
 Cargo.toml[FV4T]: F:配置 HTTP 插件 0.1.4 的网络运行时、WebSocket、静态文件和路由依赖 | R:code:plugins/http/src/lib.rs | A:cdylib | S:-
 
 ===/<repository>/plugins/http/assets/===
-cordis-web.js[LU4L]: F:随 HTTP 发行浏览器连接、网页组件、值预算、受限回调与按作用域提供服务 | R:code:sdks/typescript/cordis-web/src/runtime.ts,code:sdks/typescript/cordis-sdk/src/wire.ts,code:sdks/typescript/build.mjs | A:connect | S:交付的浏览器代码内嵌请求终态所有权、单次拼接分片接收和接收帧字节准入
+cordis-web.js[LU4L]: F:交付 HTTP 插件内置的网页组件、WebSocket 连接、传输预算和资源作用域实现 | R:code:sdks/typescript/cordis-web/src/index.ts,code:sdks/typescript/build.mjs,code:sdks/typescript/cordis-sdk/src/wire.ts | A:connect | S:随 HTTP 插件编译交付的浏览器代码保留显式 WebSocket 协议，按接收帧字节为回调取得额度
 index.html[EU4T]: F:提供 HTTP 服务浏览器外壳与页面模块挂载位置 | R:code:plugins/http/src/server.rs | A:- | S:-
 
 ===/<repository>/plugins/http/src/===
@@ -816,12 +816,12 @@ wire.ts[LN7M]: F:交换 UP/1 帧并管理请求终态、取消、协商时限和
 wit.ts[LN6M]: F:按调用方提供的 WIT 类型图转换 TypeScript 值、预索引接口与方法并分派业务调用 | R:code:crates/cordis-idl/src/script.rs,code:sdks/typescript/cordis-sdk/src/index.ts | A:bindRuntime,Tagged,Some,Option,ResultValue,Transport | S:采用可擦除类字段且无相对导入；bindRuntime 预建接口与方法 Map 索引；独立生成器内嵌此实现，SDK 模式直接导入
 
 ===/<repository>/sdks/typescript/cordis-web/===
-README.md[SU5S]: F:说明浏览器连接、组件声明、服务、效应及替换状态的使用 | R:code:sdks/typescript/cordis-web/src/index.ts,code:examples/web/README.md | A:- | S:-
+README.md[SU5S]: F:说明浏览器 SDK 的 WS 与 WSS 端点、网页组件、服务依赖及换代状态使用方法 | R:code:sdks/typescript/cordis-web/src/index.ts,code:examples/web/README.md | A:- | S:-
 package.json[FV3T]: F:声明浏览器 SDK 0.1.3 的 npm 发布元数据、模块入口及打包依赖 | R:code:sdks/typescript/build.mjs,code:sdks/typescript/cordis-web/src/index.ts | A:npm run build | S:-
 tsconfig.json[FV2T]: F:设置浏览器 SDK 的 DOM 类型检查和打包器模块解析 | R:code:sdks/typescript/cordis-web/package.json | A:- | S:-
 
 ===/<repository>/sdks/typescript/cordis-web/src/===
-index.ts[EU6T]: F:提供网页组件 API，建立连接、等待模块与握手，处理终止和有界重连 | R:code:sdks/typescript/cordis-web/src/socket.ts,code:sdks/typescript/cordis-web/src/runtime.ts | A:connect,Options | S:模块导入和握手同时受断连、时限与主动关闭支配；每次重连重新取得页面实例
+index.ts[EU6T]: F:公开网页组件接口，解析连接地址并协调握手、模块载入、断连和有界重连 | R:code:sdks/typescript/cordis-web/src/socket.ts,code:sdks/typescript/cordis-web/src/runtime.ts | A:connect,Options | S:显式 ws 和 wss 端点保留协议；页面关闭或连接中断可结束正在等待的初始化，每轮重连重新读取会话
 runtime.ts[RU6S]: F:装载、激活和清理网页组件，并向核心报告页面模块描述与 SDK 0.1.3 | R:code:sdks/typescript/cordis-sdk/src/runtime.ts,code:sdks/typescript/cordis-web/src/index.ts | A:WebRuntime,Entry | S:页面入口模块按同源地址导入，对象编号在该页面运行时内分配
 socket.ts[IN5T]: F:把 WebSocket 二进制消息转换为共享 UP/1 输入和输出流 | R:code:sdks/typescript/cordis-sdk/src/wire.ts | A:Socket | S:-
 
@@ -886,6 +886,7 @@ verify_semantics.py[XQ7L]: F:审计 Lean 定理、公理和工作区证书，核
 ===/<repository>/tools/release/===
 README.md[SV4T]: F:为三端正式发行包生成组件版本表、双平台启动示例、查询与安全说明 | R:code:tools/release.py,code:docs/guide.md | A:- | S:-
 cordis.toml[FN3T]: F:配置发布包的 HTTP 入口、转发授权和默认检查点周期 | R:code:tools/release/README.md | A:- | S:-
+smoke.py[TV5T]: F:在发行安装目录启动核心，按运行快照识别实际 HTTP 实例，读取首页后有序停机 | R:code:.github/workflows/ci-cross-platform.yml,code:tools/release/cordis.toml,code:crates/cordis-runtime/src/cli.rs | A:run | S:启动判据同时匹配核心 PID 和 HTTP 实例状态，使用随包配置中的监听地址
 
 ===/<repository>/benchmarks/deployment/===
 apply_decode_allocations.rs[TP5S]: F:用真实检查点比较原生加载请求在克隆与借用解码时的分配次数和申请字节 | R:code:crates/cordis-abi/src/generic.rs,code:crates/cordis-up/src/payload.rs | A:apply-decode-allocations | S:计数窗口排除输入构造和结果一致性核对
@@ -969,7 +970,7 @@ log-provenance.json[TQ4S]: F:记录纳入性能资料的日志、规范化处理
 summary.json[TQ5T]: F:汇总 Rust 用例、跨语言契约、静态检查及验证平台约束 | R:code:docs/measurements/runtime-efficiency.md,code:docs/measurements/runtime-efficiency/validation/language-contracts.json | A:rust,languages,clippy | S:Linux 上的 macOS 专属 watch 用例选中零项；计时入口单独运行
 
 ===/<repository>/.github/workflows/===
-ci-cross-platform.yml[TQ6S]: F:在三平台运行配置兼容、工作区与多语言测试及发布包安装冒烟，上传验证过的候选归档 | R:code:tools/release.py,code:scripts/install.sh,code:scripts/install.ps1 | A:verify | S:每个平台独立执行配置测试和 Python 测试发现；上传对象为该作业实际安装过的归档及其校验信息
+ci-cross-platform.yml[TQ6S]: F:在三平台构建、运行工作区与多语言回归，并从安装后的发行包读取 HTTP 首页 | R:code:tools/release.py,code:tools/release/smoke.py,code:scripts/install.sh,code:scripts/install.ps1 | A:verify | S:各平台上传本作业实际安装及启动过的归档，脚手架另用同一次安装的开发工具执行
 conformance.yml[TQ6S]: F:对框架、插件、宿主和 SDK 的改动执行 Lean 证书、上游回放、公开接口和平台回归 | R:code:tools/verify_semantics.py,code:tools/conformance_run.py,code:tools/project_proof_scope.py | A:conformance,macos | S:Linux 取固定上游修订并运行两种应答次序的实际运行时回放；macOS 验证 watch 兼容及桌面构建
 release.yml[OV6S]: F:响应标签与手动触发构建三端发行包、校验公开 SDK 打包并聚合 SHA256SUMS 发布 GitHub Release | R:code:tools/release.py,code:Cargo.toml | A:build,verify-sdks,publish | S:采用静态 bash 默认 shell，公开 Rust SDK 单次多包干跑打包，仅标签推送创建正式 Release
 runtime-ownership.yml[TQ6T]: F:执行运行时库测试及真实进程的离线所有权回归并发布日志 | R:code:tools/conformance_run.py,code:crates/cordis-runtime/src/runtime.rs | A:ownership | S:检查五项具名离线用例均实际通过，空库测试清单视为证据失败
@@ -1128,18 +1129,18 @@ fetch.rs[IN6M]: F:按主源与镜像列表回退下载注册表及产物，支�
 lib.rs[AE7L]: F:读取可带 BOM 的注册表索引，固定产物来源，经管理接口部署插件并查询实际版本 | R:code:plugins/installer/src/cache.rs,code:crates/cordis-sdk/src/builtin.rs,code:plugins/installer-api/src/lib.rs | A:InstallerComponent,Config | S:索引解码与产物校验独立；同一实例同一引用保留首次来源。旧回滚缺历史映射时沿用核心包信息
 
 ===/<repository>/hosts/cordis-compat-node/===
-README.md[SE4T]: F:说明 cordis-compat-node 兼容宿主的清单配置示例、接口映射与支持范围文档入口 | R:code:hosts/cordis-compat-node/src/host.mjs,code:docs/20-js-compat-matrix.md | A:- | S:-
+README.md[SE4T]: F:说明 JS 宿主进程的配置、组件名来源、服务简写与版本化接口映射 | R:code:hosts/cordis-compat-node/src/host.mjs,code:docs/20-js-compat-matrix.md | A:- | S:-
 package.json[FV3T]: F:声明 cordis-compat-node 0.1.0 的 ESM 模块导出、Node 版本要求与兼容语义测试入口 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:hosts/cordis-compat-node/src/host.mjs | A:cordis-compat-node | S:-
 
 ===/<repository>/hosts/cordis-compat-node/src/===
 bridge.mjs[IN7M]: F:桥接 JS 服务与 UP/1，按接口顺序导出、撤回并路由方法调用 | R:code:hosts/cordis-compat-node/src/cordis.mjs,code:sdks/typescript/cordis-sdk/src/context.ts | A:mountCompatPlugin,createRemoteProxy,createDynamicBinding | S:初次激活等待嵌套启动和导出，错误交回核心；动态错误通知原上下文。退出时即使 JS 清理报错也排空队列、归还远端句柄
 cordis.mjs[LE7L]: F:实现 JS 调用方视图、作用域资源、依赖重绑及激活错误处理，通过继承接入生成的事件派发方法 | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:hosts/cordis-compat-node/src/event-dispatch.mjs | A:Context,Service,reportAsyncError | S:按登记提供方比较绑定，调用方视图共享服务字段。登记先进入桥接队列再通知，激活错误交给订阅方，错误监听器出错写入标准错误
 event-dispatch.mjs[LM7T]: F:为兼容上下文提供优先登记、一次订阅、同步和并行派发以及中间件链的生成实现 | R:code:formal/GenerateHostContracts.lean,code:hosts/cordis-compat-node/src/cordis.mjs | A:eventContext | S:快照固定登记位置并在访问时读取监听器。每层 next 只推进一次，显式参数向后传递；并行派发等待全部结算并按登记次序收集错误
-host.mjs[EE7S]: F:装入可带 BOM 的 JS 组件清单，挂钩 cordis 模块解析并将各入口登记到 UP/1 宿主 | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:hosts/cordis-compat-node/src/cordis.mjs | A:--manifest,CORDIS_COMPAT_MANIFEST | S:具名入口导入失败时由其激活回调报告来源与原错误，健康组件继续握手；stdout 专供协议，入口错误写 stderr
+host.mjs[EE7S]: F:装载可带 BOM 的清单和 JS 模块，按声明或文件名建立组件，归一化服务声明并接入 UP/1 | R:code:hosts/cordis-compat-node/src/bridge.mjs,code:hosts/cordis-compat-node/src/cordis.mjs | A:--manifest,CORDIS_COMPAT_MANIFEST | S:具名入口的导入或描述构造错误交给该组件激活回调，其他组件继续握手。stdout 承载协议，诊断写入 stderr
 
 ===/<repository>/examples/ecosystem-showcase/===
-README.md[SE4T]: F:说明跨语言综合示例的四种插件形态、热替换保状态、崩溃自动拉起与运行命令 | R:code:examples/ecosystem-showcase/run_showcase.py,code:docs/21-contributor-ecosystem-guide.md | A:- | S:-
-run_showcase.py[TE6L]: F:跨平台构建并运行 Rust、Python、原版 JS 与 HTTP 联合部署，实测 MCP、热替换继承、隔离存储与进程自愈 | R:code:hosts/cordis-compat-node/src/host.mjs,code:plugins/mcp/src/lib.rs,code:plugins/jobs/src/lib.rs | A:main | S:将 kv 放入独立分组以便从原生 kv-mem 跨插口热替换至 Python kv-py，并强杀 Python 进程实测自动拉起
+README.md[SE4T]: F:说明联合示例所需语言依赖、启动命令、作业调用和进程恢复的观测方法 | R:code:examples/ecosystem-showcase/run_showcase.py,code:docs/21-contributor-ecosystem-guide.md | A:- | S:-
+run_showcase.py[TE6L]: F:在真实联合部署中经 MCP 读取 Rust 作业结果，验证跨语言换代、存储、进程恢复与 HTTP 首页 | R:code:hosts/cordis-compat-node/src/host.mjs,code:plugins/jobs/src/lib.rs,code:plugins/mcp/src/lib.rs,code:plugins/http/src/listen.rs | A:main | S:KV 以独立分组切换至 Python，计词来自作业终态；进程崩溃后以新 PID 和新输入的结果确认恢复
 
 ===/<repository>/interfaces/jobs/===
 jobs.wit[FN4T]: F:以 WIT 声明跨语言 cordis.jobs@1.0 长任务提交、状态查询、取消与列表接口 | R:code:plugins/jobs-api/src/lib.rs | A:cordis:jobs@1.0.0 | S:-
@@ -1160,7 +1161,7 @@ lib.rs[LE5T]: F:定义 cordis.jobs@1.0 原生服务 trait 与任务规格、状�
 Cargo.toml[FV3T]: F:配置 cordis-jobs 长任务队列动态库的 SDK、接口与 UUID 依赖 | R:code:plugins/jobs/src/lib.rs | A:cdylib,rlib | S:-
 
 ===/<repository>/plugins/jobs/src/===
-lib.rs[DW6M]: F:按调用方隔离作业队列，执行任务并导出可继承的作业状态 | R:code:plugins/jobs-api/src/lib.rs,code:crates/cordis-sdk/src/metadata.rs | A:JobsComponent,Config | S:检查点等待已领取的作业发布结果；旧快照中结果未知的 running 作业转为失败
+lib.rs[DW6M]: F:管理按调用者隔离的队列，执行内置作业并发布结果、取消状态及恢复快照 | R:code:plugins/jobs-api/src/lib.rs,code:crates/cordis-sdk/src/metadata.rs | A:JobsComponent,Config | S:输入错误直接进入失败终态，执行错误按重试次数处理。检查点等待已领取作业结算，旧快照里中断的运行作业记为失败
 
 ===/<repository>/plugins/llm-api/===
 Cargo.toml[FV3T]: F:声明 LLM 补全与流式接口契约库 llm-api 的 SDK、流与序列化依赖 | R:code:plugins/llm-api/src/lib.rs | A:llm-api | S:-
@@ -1187,7 +1188,7 @@ mcp.wit[FN4T]: F:以 WIT 声明跨语言 cordis.mcp@1.0 工具注册、列表、
 Cargo.toml[FV4T]: F:配置 MCP 动态库、HTTP 与 SDK 依赖，启用原始 JSON 参数和十进制数字解析 | R:code:plugins/mcp/src/lib.rs | A:cdylib,rlib | S:-
 
 ===/<repository>/plugins/mcp/src/===
-lib.rs[IN7L]: F:处理 MCP 握手、HTTP 通知和工具调用，维护作用域工具登记并注册生成的整数工具 | R:code:plugins/mcp-api/src/lib.rs,code:plugins/mcp/src/sum.rs,code:crates/cordis-sdk/src/service.rs | A:McpServerComponent,RustMathToolComponent | S:保留工具参数的原始 JSON；无编号通知返回空 202。摘除限于本视图拥有的登记，同名工具选择最新项
+lib.rs[IN7L]: F:处理 MCP 握手、工具列举与调用，在登记时解析参数声明，并按作用域管理工具寿命 | R:code:plugins/mcp-api/src/lib.rs,code:plugins/mcp/src/sum.rs,code:crates/cordis-sdk/src/service.rs | A:McpServerComponent,RustMathToolComponent | S:无效声明在分配登记前返回错误，同名工具按最新有效登记解析。调用参数保留原始 JSON，客户端按请求读取工具表
 sum.rs[DD6T]: F:实现由 Lean 操作数检查及求和表达式生成的原生 MCP 整数工具 | R:code:formal/McpInteger.lean,code:formal/GenerateHostContracts.lean,code:plugins/mcp/src/lib.rs | A:RustSumTool::invoke | S:原始字段按十进制精确解析，i64 范围检查先于规范化，有小数部分时报参数错误；两数提升至 i128 后相加
 
 ===/<repository>/plugins/storage-api/===

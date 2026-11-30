@@ -64,13 +64,6 @@ function parseArgs(argv) {
 
 function normalizeInjectMetadata(rawInject, interfaceMap) {
     const result = {};
-    if (!rawInject) return result;
-    if (Array.isArray(rawInject)) {
-        for (const name of rawInject) {
-            result[resolveInterfaceName(name, interfaceMap)] = true;
-        }
-        return result;
-    }
     for (const [logical, spec] of Object.entries(rawInject)) {
         const required = typeof spec === "boolean" ? spec : spec?.required !== false;
         const iface =
@@ -83,8 +76,8 @@ function normalizeInjectMetadata(rawInject, interfaceMap) {
 }
 
 function normalizeProvidesMetadata(rawProvides, interfaceMap) {
-    if (!rawProvides) return [];
-    return rawProvides.map((name) => resolveInterfaceName(name, interfaceMap));
+    const names = typeof rawProvides === "string" ? [rawProvides] : rawProvides;
+    return names.map((name) => resolveInterfaceName(name, interfaceMap));
 }
 
 async function main() {
@@ -102,49 +95,32 @@ async function main() {
     const components = [];
 
     for (const spec of plugins) {
-        let mod;
+        const entryName = typeof spec.entry === "string" && path.parse(spec.entry).name;
+        let name = spec.name || entryName;
         try {
-            mod = await import(pathToFileURL(path.resolve(manifestDir, spec.entry)).href);
+            const mod = await import(pathToFileURL(path.resolve(manifestDir, spec.entry)).href);
+            const exported = mod.default ?? mod;
+            name = spec.name || exported?.name || entryName;
+            const interfaces = spec.interfaces ?? {};
+            const rawInject = spec.inject ?? exported?.inject ?? mod.inject ?? {};
+            const inject = Array.isArray(rawInject) ? Object.fromEntries(rawInject.map(key => [key, true]))
+                : typeof rawInject === "string" ? {[rawInject]: true} : rawInject;
+            const provides = spec.provides ?? (exported?.name && exported.prototype ? [exported.name] : []);
+            const pluginSpec = {...spec, name, interfaces, inject};
+            components.push(sdk.defineComponent({
+                name,
+                inject: normalizeInjectMetadata(inject, interfaces),
+                provides: normalizeProvidesMetadata(provides, interfaces),
+                async apply(upContext, config) {
+                    await mountCompatPlugin({upContext, pluginModule: mod, pluginSpec, config});
+                },
+            }));
         } catch (cause) {
-            // 具名组件的装载错误归该组件，其他入口继续完成宿主握手。
-            const name = spec.name || (typeof spec.entry === "string" && path.parse(spec.entry).name);
             if (!name) throw cause;
             const failure = new Error(`组件 ${name} 的入口 ${spec.entry} 加载失败：${cause?.message ?? String(cause)}`, {cause});
             console.error(failure.message);
             components.push(sdk.defineComponent({name, async apply() { throw failure; }}));
-            continue;
         }
-        const exported = mod.default ?? mod;
-        const interfaceMap = spec.interfaces ?? {};
-
-        const declaredInject = spec.inject ?? exported?.inject ?? mod.inject ?? {};
-        const declaredProvides = spec.provides ?? (exported?.name && exported.prototype ? [exported.name] : []);
-        const componentName = spec.name || exported?.name || path.basename(entryPath, path.extname(entryPath));
-
-        const normalizedSpec = {
-            ...spec,
-            name: componentName,
-            inject: Array.isArray(declaredInject)
-                ? Object.fromEntries(declaredInject.map((k) => [k, true]))
-                : declaredInject,
-            interfaces: interfaceMap,
-        };
-
-        components.push(
-            sdk.defineComponent({
-                name: componentName,
-                inject: normalizeInjectMetadata(declaredInject, interfaceMap),
-                provides: normalizeProvidesMetadata(declaredProvides, interfaceMap),
-                async apply(upContext, config) {
-                    await mountCompatPlugin({
-                        upContext,
-                        pluginModule: mod,
-                        pluginSpec: normalizedSpec,
-                        config,
-                    });
-                },
-            }),
-        );
     }
 
     await sdk.run(hostName, components, hostVersion);
