@@ -566,7 +566,7 @@ cordis-plugin.toml[FE3T]: F:声明 Python KV 进程及其 /python-notes 网页�
 main.js[EU2T]: F:以 Python 后端标签导出共用 KV 面板组件 | R:code:examples/web/source/web-ui/dashboard.js | A:- | S:-
 
 ===/<repository>/examples/web/source/plugins/kv-dashboard-rust/===
-cordis-plugin.toml[FE3T]: F:声明 Rust KV 动态库及其 /rust-notes 网页入口 | R:code:examples/web/source/plugins/kv-dashboard-rust/ui/main.js | A:- | S:-
+cordis-plugin.toml[FE3T]: F:声明版本 0.1.1 的原生 KV 后端与 /rust-notes 网页入口 | R:code:plugins/kv-mem/Cargo.toml,code:examples/web/source/plugins/kv-dashboard-rust/ui/main.js | A:- | S:清单版本与所装载动态库的插件描述符一致
 
 ===/<repository>/examples/web/source/plugins/kv-dashboard-rust/ui/===
 main.js[EU2T]: F:以 Rust 后端标签导出共用 KV 面板组件 | R:code:examples/web/source/web-ui/dashboard.js | A:- | S:-

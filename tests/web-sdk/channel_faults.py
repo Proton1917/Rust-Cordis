@@ -59,7 +59,7 @@ def identity(snapshot):
 
 
 async def observe_fault(page, kind, sent):
-    """CP-3/4：固定窗口等待故障页结束，并保存真实调用峰值和容量拒绝。"""
+    """CP-3/4：检查请求容量拒绝，协议错误按连接关闭检查。"""
     deadline = time.monotonic() + 35
     errors = []
     while time.monotonic() < deadline:
@@ -71,18 +71,18 @@ async def observe_fault(page, kind, sent):
             response = cbor2.loads(bytes(frame)).get("response")
             if response and response["id"] >= 2**48:
                 errors.append(response["result"]["error"]["code"])
-        if result["closed"]:
+        if kind == "flood":
+            metrics = await page.evaluate("globalThis.cordisFloodMetrics")
+            assert not result["closed"], {"socket": result, "calls": metrics}
+            if metrics and metrics["peak"] == 64 and errors.count(8) == sent - 64:
+                assert sent == 128 and metrics["started"] == 64, metrics
+                return {**result, "sent": sent, "calls": metrics, "rejected": errors.count(8),
+                        "error_codes": sorted(set(errors))}
+        elif result["closed"]:
             result["sent"] = sent
-            if kind == "flood":
-                metrics = await page.evaluate("globalThis.cordisFloodMetrics")
-                assert sent == 128
-                assert metrics["peak"] == 64, metrics
-                assert 8 in errors, errors
-                result["calls"] = metrics
-                result["error_codes"] = sorted(set(errors))
             return result
         await asyncio.sleep(0.05)
-    raise TimeoutError(f"{kind} 在35秒观察窗口内连接保持打开")
+    raise TimeoutError(f"{kind} 观察超时：连接={result}，应答={errors}，调用={metrics if kind == 'flood' else None}")
 
 
 async def healthy_pages(case, original):
@@ -138,7 +138,6 @@ async def one_fault(case, kind, frames, original):
             ]
         sent = await page.evaluate(SEND_FAULT, {"kind": kind, "frames": frames})
         result = await observe_fault(page, kind, sent)
-        assert result["closed"], result
     finally:
         await page.close()
     def reclaimed():

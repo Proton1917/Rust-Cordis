@@ -22,7 +22,19 @@ async def run(case):
         assert await handle.get_attribute("data-state") == "ready", await handle.text_content()
         await page.get_by_label("页面域计数", exact=True).wait_for()
     owners = [int(await page.locator('[data-plugin="realm-counter"]').get_attribute("data-owner")) for page in case.pages]
-    before = case.status()
+    def children_ready():
+        snapshot = case.status()
+        rows = snapshot["instances"]
+        for owner in owners:
+            parent = next((item for item in rows if item["context"] == owner), None)
+            if parent is None or not any(
+                item["group"] == parent["group"] and item["component"] == "realm-counter"
+                and item["context"] != owner and item["state"] == "active" for item in rows
+            ):
+                return None
+        return snapshot
+
+    before = await case.wait(children_ready, "两页计数组件及已启动的子实例均进入运行快照")
     records = [next(item for item in before["instances"] if item["context"] == owner) for owner in owners]
     initial = [await action(page, "读取页面计数") for page in case.pages]
     first_value = await action(first, "增加页面计数")

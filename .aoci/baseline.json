@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-11-30T11:21:31Z",
+  "updated_at": "2026-11-30T11:29:31Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "f316e9a165c7fddc5c563039133f11306a08fea309b22710a7cd9e9ef4c5da65",
-      "size": 216316,
-      "normalized_sha256": "f316e9a165c7fddc5c563039133f11306a08fea309b22710a7cd9e9ef4c5da65"
+      "sha256": "4b0db1fbad06145b48b78a61177b6447a8f079df067bfde49d11a4ee2d3664ab",
+      "size": 216414,
+      "normalized_sha256": "4b0db1fbad06145b48b78a61177b6447a8f079df067bfde49d11a4ee2d3664ab"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -3667,9 +3667,9 @@
     },
     "examples/web/source/plugins/kv-dashboard-rust/cordis-plugin.toml": {
       "role": "index",
-      "sha256": "a45df6d3000dbb457ebae4179d842693e70f20ce318ff5485255122dbc31f315",
+      "sha256": "edc0b3aec69a73cf0ed22ea1cb41361d08efb079cb63532aff80bfaddc503af9",
       "size": 130,
-      "normalized_sha256": "a45df6d3000dbb457ebae4179d842693e70f20ce318ff5485255122dbc31f315"
+      "normalized_sha256": "edc0b3aec69a73cf0ed22ea1cb41361d08efb079cb63532aff80bfaddc503af9"
     },
     "examples/web/source/plugins/kv-dashboard-rust/ui/main.js": {
       "role": "index",
@@ -6109,9 +6109,9 @@
     },
     "tests/web-sdk/channel_faults.py": {
       "role": "observe",
-      "sha256": "1ae07e7f20896644675f6df183ab804cc9ebd60878612a71c56092477f5d7855",
-      "size": 7252,
-      "normalized_sha256": "1ae07e7f20896644675f6df183ab804cc9ebd60878612a71c56092477f5d7855"
+      "sha256": "6163e8fd5981ac73389aeaf300c7b8d114ce1e004520bb6ce301e2eccca5b356",
+      "size": 7398,
+      "normalized_sha256": "6163e8fd5981ac73389aeaf300c7b8d114ce1e004520bb6ce301e2eccca5b356"
     },
     "tests/web-sdk/dependencies.py": {
       "role": "observe",
@@ -6127,9 +6127,9 @@
     },
     "tests/web-sdk/realm_close.py": {
       "role": "observe",
-      "sha256": "d57929a1046170611b16d04b6b55f6be4a6092f4db4a7355657c5d3af8c3a509",
-      "size": 3118,
-      "normalized_sha256": "d57929a1046170611b16d04b6b55f6be4a6092f4db4a7355657c5d3af8c3a509"
+      "sha256": "aa380159947949c57802be19695379dc072c16688bb7c71f04fb633db8f11b70",
+      "size": 3705,
+      "normalized_sha256": "aa380159947949c57802be19695379dc072c16688bb7c71f04fb633db8f11b70"
     },
     "tests/web-sdk/run.py": {
       "role": "observe",
