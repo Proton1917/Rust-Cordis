@@ -540,6 +540,7 @@ run("swapper", [Component(name="swapper", inject={{"cordis.manage@2.0": True}}, 
         ]
     );
 
+    println!("CORDIS_MCP_REPLACEMENT\t{evidence}");
     drop(running);
     case.success();
 }

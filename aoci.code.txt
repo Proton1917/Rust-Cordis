@@ -143,7 +143,7 @@ wire.rs[IN7M]: F:桥接原生服务和远端对象，把调用参数及返回值
 callback.rs[RP6S]: F:按数量和接收帧字节管理原生回调准入及归还 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-host/src/native.rs | A:Admission,Permit,Admitted | S:回调 Future 已析构才归还额度，覆盖首轮询前取消和同步执行中取消
 
 ===/<repository>/crates/cordis-idl/===
-Cargo.toml[FV3T]: F:声明 cordis-idl 0.1.1 的 WIT 解析、代码生成与命名依赖 | R:code:crates/cordis-idl/src/lib.rs | A:- | S:-
+Cargo.toml[FV3T]: F:声明 IDL 的 WIT、Rust 解析与生成依赖，登记系统验证使用的接口枚举程序 | R:code:formal/verification_surface.rs,code:crates/cordis-idl/src/lib.rs | A:verification_surface | S:-
 
 ===/<repository>/crates/cordis-idl/src/===
 intrinsics.rs[LN6M]: F:分析 WIT 异步内建类型对应的运行时资源接口与方法 | R:code:crates/cordis-idl/src/model.rs | A:Intrinsics,analyze | S:相同载荷共享资源接口，别名沿目标取得身份
@@ -372,7 +372,8 @@ context-paradigm.md[SB7S]: F:将论文中的上下文、可撤销效应、反应
 guide.md[SE6S]: F:说明 v0.3.1 工程创建、部署格式、管理票据、打包和启动恢复行为 | R:code:docs/PROGRESS.md,code:docs/deployment-semantics.md | A:- | S:启动与状态查询依当前配置定位状态目录，启动候选被拒且原部署恢复时由状态查询显示错误
 deployment-semantics.md[SB7T]: F:规定部署决定、检查点和资源转交的恢复语义 | R:code:docs/01-semantics.md,code:crates/cordis-runtime/src/storage.rs,code:tools/deployment_model.py | A:- | S:缓存发布依赖同步确认；Windows 检查目录存在，断电后目录项可达性是平台假设
 component-ownership.md[SB7T]: F:将框架第一性原理映射到九个架构域的事实、资源与验证入口 | R:code:docs/context-paradigm.md,code:docs/formal-semantics.md,code:crates/cordis-supervisor/src/manager/instance.rs | A:- | S:内核调用通用组件加载闭包，监管器经当前加载代连接把业务执行交给宿主
-formal-semantics.md[SQ7S]: F:说明 Lean 定理、生成实现、清单兼容、工作区依赖证书及源码范围的验证与复现 | R:code:formal/bridges/manifest.json,code:formal/bridges/workspace.json,code:formal/bridges/host-contracts.json,code:tools/verify_semantics.py | A:- | S:文件关联定位具体契约，运行证据与模型定理区分。清单规则由装配与发现共用，描述符读取及 SemVer 求值是实现前提
+formal-semantics.md[SQ7S]: F:说明 Lean 定理、生成实现、源码探针、工作区证书与系统义务报告的关系及复现命令 | R:code:docs/system-verification.md,code:formal/bridges/manifest.json,code:formal/bridges/workspace.json,code:tools/verify_semantics.py | A:- | S:证明前提和有限观测分开解释，生产文件被契约引用时只定位关联，不据此推断其全部行为
+system-verification.md[SQ6T]: F:规定系统义务来源、证据种类、修订比较和相对于声明范围的完成判据 | R:code:formal/system-obligations.toml,code:tools/system_obligations.py,code:docs/formal-semantics.md | A:--require-closed,--compare | S:清单检查通过和系统语义完成有独立结论；跨组件业务观察只消解其明示的场景
 
 ===/<repository>/docs/abi/===
 v1-layout.txt[SE6S]: F:保存 ABI 1.0 在 64 位小端目标的数据尺寸、对齐和字段偏移 | R:code:crates/cordis-abi/src/raw.rs,code:docs/abi/v1.1-layout.txt | A:- | S:-
@@ -871,17 +872,18 @@ conformance.py[XQ5S]: F:提取上游场景并检查一致性矩阵及 Rust 测�
 execution_semantics_probe.py[XQ6M]: F:提取原生库和回调源码，用真实原子与 Future/Waker 核对租约和额度交接 | R:code:formal/NativeVectors.lean,code:formal/Concurrency.lean,code:crates/cordis-host/src/callback.rs | A:source_program,check | S:检查取消、轮询、实际析构和额度归还；证据记录源码未漂移及反例失败
 path-remapping.json[FV4T]: F:统一 Rust、C/C++ 和 Apple 链接调试路径重映射规则 | R:code:tools/build_paths.rs,code:tools/build_paths.py | A:- | S:-
 plugin_principle_probe.py[XQ7L]: F:验证统一插件装配源码、核心依赖边界及构造、身份和 RPC 来源 | R:code:formal/PluginPrinciple.lean,code:formal/plugin_principle_probe.rs,code:formal/PluginSourceVectors.lean | A:closed_structure,certificate,dependency_boundary,verify | S:完整受支持方法体形状须通过证书，另外编译实际函数并记录生产回归与变异控制
-project_proof_scope.py[XQ6T]: F:将 Cargo 工作区成员及内部普通和构建依赖转换为 Lean 证书，并从仓库文件反查已声明的证明域 | R:code:formal/WorkspaceGraph.lean,code:formal/bridges/workspace.json,code:tools/verify_semantics.py | A:workspace,graph_certificate,project_inventory | S:测试依赖另计；源码命中契约与从 Lean 生成分别标注。仓库清单涵盖 Git 跟踪和新增非忽略文件
+project_proof_scope.py[XQ6S]: F:提取工作区依赖图并生成 Lean 证书，统一仓库文件范围、文件角色和干净提交识别 | R:code:formal/WorkspaceGraph.lean,code:tools/verify_semantics.py,code:tools/system_obligations.py | A:workspace,graph_certificate,project_inventory,repository_files,clean_revision | S:测试依赖另计；文件清单含已跟踪与新增非忽略文件；工作树脏时不提供跨报告复用修订
 protocol_storage_probe.py[XQ6M]: F:编译生产字节租约方法并核对 Lean 向量，协调脚本 SDK 终态探针 | R:code:formal/ProtocolProbe.lean,code:crates/cordis-up/src/rpc/buffer.rs,code:tools/sdk_terminal_probe.py | A:required_budget_inputs,verify | S:预算观察在顺序锁适配下运行，包含 Drop 后额度；输入缺失或负控通过使检查失败
 release.py[OV6M]: F:构建并检验 macOS/Linux/Windows 三端发行包与九项核心插件，生成归档及 SHA-256 清单 | R:code:tools/release/README.md,code:tools/build_paths.py | A:build,inspect,archive_package,merge_checksums | S:三端核对 Mach-O/ELF/PE 架构并做全字节路径隐私零命中检查，短用户名按路径段匹配避免误报
 sdk_terminal_probe.py[XQ6S]: F:提取 Python 和 TypeScript 的响应终态方法，以实际 Future 与 Map 逐迹执行 | R:code:formal/SdkProtocol.lean,code:tools/protocol_storage_probe.py,code:sdks/python/cordis_sdk/wire.py | A:python_response,run_python,check_sdk | S:方法体保留生产逻辑；消息支持对象明列，负控删除重复应答保护或待处理项领取
 source_lines.py[XQ3T]: F:使用 cloc 的 Rust 注释规则统计源码并按文件保留重复内容 | R:code:docs/13-runtime-architecture.md | A:- | S:-
 storage_program_probe.py[XQ7L]: F:对实际跨平台存储方法生成控制流证书，比较逐 I/O 轨迹、故障、崩溃和恢复 | R:code:formal/StorageControlFlow.lean,code:formal/storage_program_probe.rs,code:crates/cordis-runtime/src/storage.rs | A:source_template,compile_control_flow_certificate,check | S:受限解析须消费完整方法体（含跨平台部署锁、目录同步与 publish 先 drop 后 rename）；分别执行正向事务、中断恢复与屏障重试
+system_obligations.py[XQ7M]: F:核对独立声明与实现枚举，按证据种类计算已满足项、开放项和跨修订差异 | R:code:formal/system-obligations.toml,code:formal/verification_surface.rs,code:tools/verify_semantics.py,code:tools/conformance_run.py | A:inventory,reconcile,compare,--formal,--upstream-report,--require-closed | S:接纳外部执行报告要求同一干净提交；接口形状与业务证据分开，文件关联与整文件实现对应分开。范围失配退出1，严格模式仍开放退出2
 unsafe_audit.py[XQ3T]: F:以 Cargo 执行原生 ABI 的 unsafe 审计测试入口 | R:code:crates/cordis-abi/Cargo.toml | A:- | S:-
 deployment_model.py[TQ5S]: F:探索两份部署的持久决定、崩溃恢复与有限图上的影响闭包并核对不变量 | R:code:docs/deployment-semantics.md,code:crates/cordis-runtime/src/storage.rs | A:check,graph_cases | S:图覆盖三节点与全部起始集合，状态搜索至指定深度或固定点
 revision_lines.py[XQ5S]: F:从固定 Git 提交或当前工作树统计生产、测试、生成、模板与构建工具的物理行数 | R:code:docs/measurements/deployment-revision.md | A:--revision,--root | S:Rust 测试条件按语法节点识别；两侧都跳过符号链接以免重复计算来源
-conformance_run.py[XQ7M]: F:把适用的上游矩阵条目绑定到实际 Rust 编译和执行证据 | R:code:tools/conformance.py,code:docs/04-conformance.md,code:.github/workflows/conformance.yml | A:verify,passed_tests,require_passed | S:拒绝空执行、忽略项、身份不符及源码变化；上游测试固定到不可变修订
-verify_semantics.py[XQ7L]: F:审计 Lean 定理、公理和工作区证书，核对宿主与清单生成物、公开接口、源码对照和反例 | R:code:formal/Audit.lean,code:formal/Generate.lean,code:formal/GenerateHostContracts.lean,code:tools/project_proof_scope.py | A:verify,host_outputs,check_compat_trace,check_sum_endpoint,--write-generated,--evidence | S:生产生成物逐字节核对。真实 HTTP 观测按请求身份与 Lean 向量比较，源码摘要在执行前后检查
+conformance_run.py[XQ7M]: F:将固定上游矩阵绑定到 Rust 测试程序、实际执行和可供系统报告复用的工作树修订 | R:code:tools/conformance.py,code:docs/04-conformance.md,code:tools/system_obligations.py | A:verify,passed_tests,require_passed | S:执行前后处于同一干净提交才记录复用修订；拒绝空执行、忽略项以及源文件漂移
+verify_semantics.py[XQ7L]: F:审计 Lean 和源码对应，核对生成模块、工作区图与实际 MCP 调用并输出绑定修订的证明证据 | R:code:formal/Audit.lean,code:formal/Generate.lean,code:formal/GenerateHostContracts.lean,code:tools/system_obligations.py | A:verify,host_outputs,check_compat_trace,check_mcp_endpoint,--write-generated,--evidence | S:同一次真实 MCP 用例提供整数结果和换代中已写入请求的应答、日志及显式重提效果。运行前后检查源码稳定和干净修订
 
 ===/<repository>/tools/release/===
 README.md[SV4T]: F:为三端正式发行包生成组件版本表、双平台启动示例、查询与安全说明 | R:code:tools/release.py,code:docs/guide.md | A:- | S:-
@@ -971,7 +973,7 @@ summary.json[TQ5T]: F:汇总 Rust 用例、跨语言契约、静态检查及验�
 
 ===/<repository>/.github/workflows/===
 ci-cross-platform.yml[TQ6S]: F:在三平台构建、运行工作区与多语言回归，并从安装后的发行包读取 HTTP 首页 | R:code:tools/release.py,code:tools/release/smoke.py,code:scripts/install.sh,code:scripts/install.ps1 | A:verify | S:各平台上传本作业实际安装及启动过的归档，脚手架另用同一次安装的开发工具执行
-conformance.yml[TQ6S]: F:对框架、插件、宿主和 SDK 的改动执行 Lean 证书、上游回放、公开接口和平台回归 | R:code:tools/verify_semantics.py,code:tools/conformance_run.py,code:tools/project_proof_scope.py | A:conformance,macos | S:Linux 取固定上游修订并运行两种应答次序的实际运行时回放；macOS 验证 watch 兼容及桌面构建
+conformance.yml[TQ6S]: F:执行 Lean 源码对应、上游行为和平台回归，将同一候选的两份证据合并为系统义务报告 | R:code:tools/system_obligations.py,code:tools/verify_semantics.py,code:tools/conformance_run.py | A:conformance,macos | S:Linux 使用固定上游修订并上传三个报告。义务清单一致的工作流可成功，同时报告仍有待验证的系统行为
 release.yml[OV6S]: F:响应标签与手动触发构建三端发行包、校验公开 SDK 打包并聚合 SHA256SUMS 发布 GitHub Release | R:code:tools/release.py,code:Cargo.toml | A:build,verify-sdks,publish | S:采用静态 bash 默认 shell，公开 Rust SDK 单次多包干跑打包，仅标签推送创建正式 Release
 runtime-ownership.yml[TQ6T]: F:执行运行时库测试及真实进程的离线所有权回归并发布日志 | R:code:tools/conformance_run.py,code:crates/cordis-runtime/src/runtime.rs | A:ownership | S:检查五项具名离线用例均实际通过，空库测试清单视为证据失败
 
@@ -1064,6 +1066,8 @@ lakefile.toml[FV5S]: F:登记运行时与宿主语义、清单兼容、工作区
 lean-toolchain[FV4T]: F:固定证明构建和验证用 Lean 4.19.0 工具链 | R:code:formal/lakefile.toml,code:tools/verify_semantics.py | A:- | S:-
 plugin_principle_probe.rs[TQ6M]: F:执行提取的插件构造、加载调用和身份分配并记录配置、依赖与 RPC 观察 | R:code:tools/plugin_principle_probe.py,code:formal/PluginSourceVectors.lean | A:main | S:构造与加载支撑对象分设上下文和连接身份，核对调用是否使用当前加载代
 storage_program_probe.rs[TD6M]: F:用提取的存储方法执行逐调用故障、进程中断与恢复，记录文件系统轨迹 | R:code:tools/storage_program_probe.py,code:crates/cordis-runtime/src/storage.rs | A:with_io,initialization_case,main | S:恢复结果须为完整旧或新映像，非参与文件始终保持；初始化重试覆盖所有祖先
+system-obligations.toml[FQ7S]: F:登记独立的规范编号、协议和服务清单，以及有实现位置、条件与验收标准的系统性质 | R:code:tools/system_obligations.py,code:formal/verification_surface.rs,code:docs/system-verification.md | A:kernel_clauses,protocol_methods,wit_services,native_services,property | S:清单中的文字和模型引用不签发通过证据；有执行器的系统性质由对应检查从当前修订的结果消解
+verification_surface.rs[TQ6S]: F:用 syn 枚举 Rust 接口 trait，用 IDL 生产解析器枚举公开 WIT 包和资源的操作 | R:code:crates/cordis-idl/src/model.rs,code:tools/system_obligations.py,code:crates/cordis-idl/Cargo.toml | A:verification_surface | S:以版本化接口及 Rust 方法名为键，比较非接收者参数个数和异步标志。WIT 报告使用根接口，依赖和包内多个文件由解析器共同处理
 
 ===/<repository>/formal/bridges/===
 architecture.json[FI5T]: F:登记事实写入权限、接口版本、资源保管和调用来源的 Lean 定理及 Rust 实现证据 | R:code:formal/Architecture.lean,code:tools/architecture_probe.py,code:docs/component-ownership.md | A:bridges,assumptions,evidence_commands | S:来源探针运行完整生产方法，Context 与 Connection 观测作为显式接口前提

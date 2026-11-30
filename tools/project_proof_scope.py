@@ -66,19 +66,29 @@ def file_role(path):
     return "repository_metadata_or_asset"
 
 
-def project_inventory(root, contracts, generated):
+def repository_files(root):
     names = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root).decode().split("\0")
+    return sorted(name for name in set(names) - {""}
+                  if (root / name).is_file() or (root / name).is_symlink())
+
+
+def clean_revision(root):
+    dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"], cwd=root)
+    if dirty:
+        return None
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+
+def project_inventory(root, contracts, generated):
     by_path = {}
     for row in contracts:
         for name in row["production_paths"]:
             by_path.setdefault(name, set()).add(row["domain"])
     roles = Counter()
     components = {}
-    for name in sorted(set(names) - {""}):
+    for name in repository_files(root):
         path = Path(name)
-        if not (root / path).is_file() and not (root / path).is_symlink():
-            continue
         role = file_role(path)
         roles[role] += 1
         if role != "product_source_or_interface":

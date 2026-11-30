@@ -20,7 +20,7 @@ import tempfile
 import time
 import tomllib
 
-from project_proof_scope import graph_certificate, project_inventory, workspace
+from project_proof_scope import clean_revision, graph_certificate, project_inventory, workspace
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -304,7 +304,7 @@ def host_outputs(lake: str, rustfmt: str) -> dict[Path, str]:
     }
 
 
-def check_sum_endpoint(cases_text: str) -> list[dict]:
+def check_mcp_endpoint(cases_text: str) -> tuple[list[dict], dict]:
     cases = json.loads(cases_text)
     expected = [{"id": row["id"], "sum": row["sum"]} for row in cases]
     test = "mcp_exposes_rust_and_python_tools_and_hot_swaps_without_client_restart"
@@ -314,7 +314,11 @@ def check_sum_endpoint(cases_text: str) -> list[dict]:
                if line.startswith("CORDIS_MCP_SUM\t")]
     if not expected or records != [expected] or f"test {test} ... ok" not in execution.stdout:
         raise RuntimeError(f"MCP public endpoint differs from Lean: expected {expected}, observed {records}")
-    return records[0]
+    swaps = [json.loads(line.split("\t", 1)[1]) for line in execution.stdout.splitlines()
+             if line.startswith("CORDIS_MCP_REPLACEMENT\t")]
+    if len(swaps) != 1:
+        raise RuntimeError("expected one public replacement observation")
+    return records[0], swaps[0]
 
 
 def snapshot(paths: list[Path]) -> dict[str, str]:
@@ -357,6 +361,7 @@ def validate_source_bridge(label: str, result: dict) -> None:
 
 
 def verify(args: argparse.Namespace, evidence: dict) -> dict:
+    revision = clean_revision(ROOT)
     evidence["current_stage"] = "toolchain"
     lake = shutil.which(args.lake)
     rustc = shutil.which(args.rustc)
@@ -455,7 +460,7 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
         compat_event_cases = check_compat_trace(lake, args.node, "CompatEventVectors.lean", "compat_event_probe.mjs")
         evidence["completed_stages"].append("compat_event_dispatch")
         evidence["current_stage"] = "mcp_integer_endpoint"
-        sum_observed = check_sum_endpoint(outputs[ROOT / "plugins/mcp/tests/sum-cases.json"])
+        sum_observed, replacement = check_mcp_endpoint(outputs[ROOT / "plugins/mcp/tests/sum-cases.json"])
         evidence["completed_stages"].append("mcp_integer_endpoint")
 
         evidence["current_stage"] = "negative_controls"
@@ -534,6 +539,7 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
     return {
         "status": "passed",
         "proof_status": "passed",
+        "verified_revision": revision if revision == clean_revision(ROOT) else None,
         "proof_scope": [row["domain"] for row in contracts],
         "proof_modules": [Path(name).stem for name in PROOFS],
         "theorems": names,
@@ -545,6 +551,7 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
         "compiled_input_cases": len(expected),
         "source_observation_cases": observation_cases,
         "mcp_http_observations": sum_observed,
+        "mcp_replacement_observation": replacement,
         "host_generated_files": [str(path.relative_to(ROOT)) for path in outputs],
         "total_source_observations": sum(observation_cases.values()),
         "source_bridges": bridges,
