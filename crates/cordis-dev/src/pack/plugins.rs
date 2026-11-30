@@ -234,11 +234,20 @@ fn directory(
     web_output: Option<&PathBuf>,
 ) -> Result<()> {
     let plan = context.plan;
+    if manifest.contains_key("requires_version") {
+        return Err(format!(
+            "进程和网页插件 {reference} 需要明确的 version，requires_version 适用于原生插件"
+        )
+        .into());
+    }
     match string(&manifest, "socket")?.ok_or("插件清单需要 socket")? {
         "process" => {
-            if manifest.get("protocol").and_then(Value::as_integer) != Some(1) {
-                return Err("进程插件需要 UP/1".into());
-            }
+            let declared = manifest
+                .get("protocol")
+                .map(|v| v.as_integer().ok_or("protocol 需要整数"))
+                .transpose()?;
+            let protocol = cordis_artifact::process_protocol(declared)?;
+            manifest.insert("protocol".into(), Value::Integer(i64::from(protocol)));
             if source.join("Cargo.toml").is_file() {
                 assets(plan, source, destination, &manifest, web_output)?;
             } else if let Some(output) = web_output {
@@ -287,15 +296,19 @@ fn native_package(
     if let Some(artifact) = artifact {
         artifact.publish(destination)?;
     }
-    for (name, value) in [
-        ("name", descriptor.name.as_str()),
-        ("version", descriptor.version.as_str()),
-    ] {
-        if let Some(previous) = string(&manifest, name)?
-            && previous != value
-        {
-            return Err(format!("原生清单 {name} 与实际描述符失配").into());
-        }
+    let requirement = string(&manifest, "requires_version")?
+        .map(semver::VersionReq::parse)
+        .transpose()?;
+    let (plugin_name, plugin_version) = cordis_artifact::resolve_native_identity(
+        string(&manifest, "name")?,
+        string(&manifest, "version")?,
+        requirement.as_ref(),
+        &descriptor.name,
+        &descriptor.version,
+    )
+    .map_err(|e| format!("原生插件 {}：{e}", source.display()))?;
+    manifest.remove("requires_version");
+    for (name, value) in [("name", plugin_name), ("version", plugin_version)] {
         manifest.insert(name.into(), Value::String(value.into()));
     }
     manifest.insert("socket".into(), Value::String("native".into()));

@@ -1,6 +1,7 @@
 import Lean.Data.Json
 import CompatDispatch
 import McpInteger
+import ManifestCompatibility
 
 open Cordis.CompatDispatch Cordis.McpInteger
 
@@ -169,9 +170,51 @@ private def sumVectors : IO Unit := do
     return Json.mkObj [("id", toJson id), ("request", toJson wire), ("sum", toJson (value.map toString))]
   IO.println (toJson cases).compress
 
+private def nativeRule : Cordis.ManifestCompatibility.Rule → String
+  | .name => r#"    if let Some(declared) = declared_name && declared != name {
+        return Err(invalid(format!("原生插件名称冲突：清单为 {declared}，动态库为 {name}")));
+    }
+"#
+  | .version => r#"    if let Some(pinned) = pinned_version && pinned != version {
+        return Err(invalid(format!("插件 {name} 版本冲突：清单为 {pinned}，动态库为 {version}")));
+    }
+"#
+  | .range => r#"    if let Some(range) = requirement && !range.matches(&actual) {
+        return Err(invalid(format!("插件 {name} 需要版本 {range}，动态库为 {version}")));
+    }
+"#
+
+private def manifestPolicy : String :=
+  r#"// 由 formal/GenerateHostContracts.lean 生成。
+use super::invalid;
+use std::io;
+
+pub fn resolve_native_identity<'a>(
+    declared_name: Option<&str>,
+    pinned_version: Option<&str>,
+    requirement: Option<&semver::VersionReq>,
+    name: &'a str,
+    version: &'a str,
+) -> io::Result<(&'a str, &'a str)> {
+    let actual = semver::Version::parse(version).map_err(|e| invalid(e.to_string()))?;
+"# ++ String.join (Cordis.ManifestCompatibility.rules.map nativeRule) ++ r#"    Ok((name, version))
+}
+
+pub fn process_protocol(declared: Option<i64>) -> io::Result<u32> {
+    const SUPPORTED: u32 = "# ++ toString Cordis.ManifestCompatibility.protocol ++ r#";
+    let version = declared.unwrap_or(i64::from(SUPPORTED));
+    if version == i64::from(SUPPORTED) {
+        Ok(SUPPORTED)
+    } else {
+        Err(invalid(format!("进程插件声明 UP/{version}，此运行时支持 UP/{SUPPORTED}")))
+    }
+}
+"#
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["events"] => IO.print js; return 0
   | ["sum"] => IO.print rust; return 0
   | ["sum-cases"] => sumVectors; return 0
-  | _ => IO.eprintln "usage: GenerateHostContracts.lean events|sum|sum-cases"; return 2
+  | ["manifest"] => IO.print manifestPolicy; return 0
+  | _ => IO.eprintln "usage: GenerateHostContracts.lean events|sum|sum-cases|manifest"; return 2

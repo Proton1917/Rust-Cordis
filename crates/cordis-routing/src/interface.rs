@@ -12,10 +12,18 @@ pub struct Interface {
 impl Interface {
     /// DOC-11 §3：完整接口与主版本标识归一到同一服务键。
     pub fn key(name: &str) -> Result<String> {
-        let version = name
+        let (service, version) = name
             .rsplit_once('@')
-            .ok_or_else(|| error(2, "接口需要名称和版本"))?
-            .1;
+            .ok_or_else(|| error(2, "接口需要名称和版本"))?;
+        // 隔离与拦截按主版本选键，允许直接使用 WIT 包的完整发行版本。
+        if version.bytes().filter(|&b| b == b'.').count() == 2
+            && version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        {
+            let parsed =
+                semver::Version::parse(version).map_err(|problem| error(2, problem.to_string()))?;
+            return Self::parse(&format!("{service}@{}.{}", parsed.major, parsed.minor))
+                .map(|iface| iface.key);
+        }
         if version.contains('.') {
             Self::parse(name).map(|interface| interface.key)
         } else {

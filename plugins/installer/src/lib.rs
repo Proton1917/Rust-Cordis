@@ -332,7 +332,7 @@ impl InstallerService {
 fn parse_registry_index(bytes: &[u8]) -> Result<RegistryIndex> {
     let text = std::str::from_utf8(bytes)
         .map_err(|e| Error::new(2, format!("注册表索引不是有效 UTF-8：{e}")))?;
-    let trimmed = text.trim_start();
+    let trimmed = text.strip_prefix('\u{feff}').unwrap_or(text).trim_start();
     let index: RegistryIndex = if trimmed.starts_with('{') {
         serde_json::from_str(trimmed)
             .map_err(|e| Error::new(2, format!("解析 JSON 索引失败：{e}")))?

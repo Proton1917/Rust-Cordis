@@ -1,0 +1,25 @@
+{
+  "domain": "native-package-identity-and-process-protocol",
+  "module": "ManifestCompatibility",
+  "production_paths": [
+    "crates/cordis-artifact/src/manifest_policy.rs",
+    "crates/cordis-runtime/src/manifest.rs",
+    "crates/cordis-runtime/src/catalog.rs",
+    "crates/cordis-dev/src/pack/plugins.rs"
+  ],
+  "entrypoints": ["resolve_native_identity", "process_protocol", "inspect", "native_package"],
+  "theorems": [
+    "Cordis.ManifestCompatibility.resolves_exactly",
+    "Cordis.ManifestCompatibility.negotiates_default_or_supported"
+  ],
+  "assumptions": [
+    "The host supplies the descriptor of the actual library. Serde and TOML preserve the distinction between absent and present manifest fields. The Rust semver crate evaluates version requirements on parsed releases.",
+    "The generated guard sequence checks declared identity and the optional requirement against that same descriptor. Packing writes the accepted concrete identity and protocol into the output."
+  ],
+  "evidence_level": "generated-shared-policy-with-public-discovery-and-packaging-tests",
+  "evidence_commands": [
+    {"argv":["python3","tools/verify_semantics.py"]},
+    {"argv":["python3","-m","unittest","discover","-s","tests/python-sdk","-p","test_web_sources.py"]},
+    {"argv":["cargo","test","--locked","-p","cordis-dev","--test","pack","archive_runs_real_plugins_without_toolchain_or_source","--","--exact"]}
+  ]
+}

@@ -138,3 +138,26 @@ fn point_lookup_matches_complete_member_expansion_and_preserves_authority() {
     assert!(all["added"].grants.is_empty());
     assert!(!all["added"].forwarder);
 }
+#[test]
+fn native_version_range_and_process_protocol_preserve_explicit_constraints() {
+    use cordis_runtime::manifest;
+    let raw = b"socket='native'\nlibrary='kv_mem'\nrequires_version='~0.1'";
+    let resolved = manifest::declaration(raw)
+        .unwrap()
+        .resolve(Some(("kv", "0.1.7")))
+        .unwrap();
+    assert_eq!(
+        (resolved.name.as_str(), resolved.version.as_str()),
+        ("kv", "0.1.7")
+    );
+    let mismatch = manifest::declaration(raw)
+        .unwrap()
+        .resolve(Some(("kv", "0.2.0")))
+        .unwrap_err();
+    assert!(mismatch.message.contains("~0.1") && mismatch.message.contains("0.2.0"));
+    let incompatible = manifest::parse(
+        b"name='demo'\nversion='1.0.0'\nsocket='process'\nprotocol=2\ncommand=['node','main.js']",
+    )
+    .unwrap_err();
+    assert!(incompatible.message.contains("UP/2") && incompatible.message.contains("UP/1"));
+}

@@ -60,7 +60,7 @@ def prepare(options):
     client = plugins / "reader"
     client.mkdir()
     shutil.copy2(options.tools / "cordis-runtime-fixture", client / "reader")
-    (client / "cordis-plugin.toml").write_text('name="fixture-kv-client"\nversion="0.1.0"\nsocket="process"\nprotocol=1\ncommand=["./reader","kv-client","v1"]\n')
+    (client / "cordis-plugin.toml").write_text('name="fixture-kv-client"\nversion="0.1.0"\nsocket="process"\ncommand=["./reader","kv-client","v1"]\n')
     configuration = f'[pack]\nname="script-runtimes"\nversion="0.1.0"\nruntimes=["python","node"]\n[pack.runtime_paths]\npython={json.dumps(str(options.runtimes / "python"))}\nnode={json.dumps(str(options.runtimes / "node"))}\n[runtime]\ncheckpoint_ms=0\nrestart_max=0\n'
     for language in ("python", "node"):
         configuration += f'[scope.{language}]\nisolate={{"kv@1"="{language}"}}\n[instance.{language}]\nplugin="{language}"\ncomponent="kv-store"\ngroup="{language}"\nscope="{language}"\n'
@@ -94,6 +94,8 @@ def package_metadata(options, deployed):
         manifest = tomllib.loads((path / "cordis-plugin.toml").read_text())
         expected = python if name == "python" else node
         assert (path / manifest["command"][0]).resolve() == expected.resolve()
+    reader = configuration["instance"]["python-reader"]["plugin"]
+    assert tomllib.loads((deployed / "plugins" / reader / "cordis-plugin.toml").read_text())["protocol"] == 1
     environment = isolated_environment(deployed, options.evidence)
     scripts = Path(__file__).parent / "probes"
     command([str(python), "-I", "-B", str(scripts / "python.py"), str(packages["python"])], deployed, options.evidence / "python-runtime.json", environment)

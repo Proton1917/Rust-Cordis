@@ -268,11 +268,12 @@ export default class GreeterService extends Service {
 
     fs.writeFileSync(
         path.join(compatDir, "compat-plugins.json"),
-        JSON.stringify(
+        "\uFEFF" + JSON.stringify(
             {
                 name: "compat-js",
                 version: "0.1.0",
                 plugins: [
+                    { name: "js-unavailable", entry: "./not-installed.mjs" },
                     {
                         name: "js-base",
                         entry: "./base.mjs",
@@ -335,7 +336,6 @@ command = [${JSON.stringify(process.execPath)}, ${JSON.stringify(HOST_SCRIPT)}, 
         `name = "py-bridge"
 version = "0.1.0"
 socket = "process"
-protocol = 1
 command = [${JSON.stringify(pythonExe)}, "-u", "main.py"]
 `,
     );
@@ -446,6 +446,8 @@ async def run_driver(ctx):
         await wait_instance_state(rt, "js-base", "active")
         await wait_instance_state(rt, "js-mid", "active")
         snap_c1 = await wait_instance_state(rt, "js-greeter", "active")
+        unavailable = await wait_instance_state(rt, "js-unavailable", "failed")
+        result["unavailable_error"] = next(item["error"] for item in unavailable["instances"] if item["name"] == "js-unavailable")
         result["c1_initial_states"] = {
             item["name"]: item["state"]
             for item in snap_c1["instances"]
@@ -577,6 +579,10 @@ component = "js-greeter"
 plugin = "compat-js"
 component = "js-parent"
 
+[instance.js-unavailable]
+plugin = "compat-js"
+component = "js-unavailable"
+
 [instance.py-child-consumer]
 plugin = "py-bridge"
 component = "py-child-consumer"
@@ -604,6 +610,7 @@ grants = { "cordis.manage@2" = ["install", "replace", "remove", "configure"] }
         await waitForFile(reportPath, child, stderrPath, 45000);
         const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
         assert.equal(report.ok, true, `E3 E2E failed: ${JSON.stringify(report, null, 2)}`);
+        assert.match(JSON.stringify(report.unavailable_error), /not-installed\.mjs/);
 
         // Verify C1: all 3 JS instances active initially
         assert.deepEqual(report.c1_initial_states, {

@@ -17,7 +17,7 @@ async function licenses(inputs) {
             if (parent === directory) throw new Error(`依赖缺少package.json：${input}`);
             directory = parent;
         }
-        const metadata = JSON.parse(await readFile(resolve(directory, "package.json"), "utf8"));
+        const metadata = JSON.parse((await readFile(resolve(directory, "package.json"), "utf8")).replace(/^\uFEFF/, ""));
         if (packages.has(metadata.name)) continue;
         const license = ["LICENSE", "LICENSE.md", "LICENSE.txt"].map(name => resolve(directory, name)).find(existsSync);
         if (!license) throw new Error(`依赖缺少许可证：${metadata.name}`);

@@ -264,7 +264,8 @@ async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated
             ],
         }],
     };
-    let index_json = serde_json::to_vec(&index).unwrap();
+    let mut index_json = b"\xef\xbb\xbf".to_vec();
+    index_json.extend(serde_json::to_vec(&index).unwrap());
     let files = Arc::new(BTreeMap::from([
         ("index.json".to_owned(), index_json),
         ("artifacts/remote-demo-1.0.0.tar.gz".to_owned(), v1_bytes),

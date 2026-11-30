@@ -91,7 +91,7 @@ fn real_file_kv_instances_keep_tenant_data_separate() {
     let mut config = String::from("[runtime]\ncheckpoint_ms=0\n");
     for tenant in ["a", "b"] {
         config.push_str(&format!(
-            "\n[instance.store-{tenant}]\nplugin='kv'\ncomponent='kv-store'\ngroup='database'\nisolate={{'kv@1'='tenant-{tenant}'}}\nconfig={{path='{tenant}.cbor'}}\n\n[instance.client-{tenant}]\nplugin='client-{tenant}'\ngroup='client-{tenant}'\nisolate={{'kv@1'='tenant-{tenant}'}}\nconfig={{commands={},results={}}}\n",
+            "\n[instance.store-{tenant}]\nplugin='kv'\ncomponent='kv-store'\ngroup='database'\nisolate={{'kv@1'='tenant-{tenant}'}}\nconfig={{path='{tenant}.cbor'}}\n\n[instance.client-{tenant}]\nplugin='client-{tenant}'\ngroup='client-{tenant}'\nisolate={{'kv@1.0.0'='tenant-{tenant}'}}\nconfig={{commands={},results={}}}\n",
             quoted(&project.join(format!("{tenant}/client-commands"))), quoted(&project.join(format!("{tenant}/client-results")))));
     }
     fs::write(project.join("cordis.toml"), config).unwrap();

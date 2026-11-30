@@ -402,7 +402,7 @@ impl Controller {
     /// DOC-15 §3.2：重读插件目录并刷新来源诊断，已有安装副本继续可用。
     async fn discover(&mut self) -> Result<()> {
         let mut catalog = Catalog::default();
-        let mut errors = catalog
+        catalog
             .discover(
                 &self.locations.sources,
                 &self.runtime,
@@ -411,19 +411,18 @@ impl Controller {
             )
             .await?;
         if self.locations.sources != self.plugins {
-            errors.extend(
-                catalog
-                    .discover(&self.plugins, &self.runtime, &self.locations, &self.catalog)
-                    .await?,
-            );
+            catalog
+                .discover(&self.plugins, &self.runtime, &self.locations, &self.catalog)
+                .await?;
         }
+        let mut errors = BTreeMap::new();
         for source_dir in &self.runtime.source_dirs {
             let directory = config::resolve_path(&self.project, source_dir);
             match catalog
                 .discover(&directory, &self.runtime, &self.locations, &self.catalog)
                 .await
             {
-                Ok(found) => errors.extend(found),
+                Ok(()) => {}
                 Err(problem) => {
                     errors.insert(directory.display().to_string(), problem.to_string());
                 }
@@ -437,6 +436,7 @@ impl Controller {
                     .get(reference)
                     .is_some_and(|current| current.source == package.source)
         });
+        errors.extend(catalog.errors());
         self.catalog = catalog;
         let mut diagnostics = self.diagnostics.lock();
         diagnostics.sources = self.catalog.packages.values().cloned().collect();

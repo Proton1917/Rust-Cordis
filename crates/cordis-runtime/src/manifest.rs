@@ -18,8 +18,9 @@ pub struct Manifest {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawManifest {
-    name: String,
-    version: String,
+    name: Option<String>,
+    version: Option<String>,
+    requires_version: Option<semver::VersionReq>,
     socket: String,
     library: Option<PathBuf>,
     protocol: Option<u32>,
@@ -66,16 +67,37 @@ impl Default for Restart {
     }
 }
 
-/// DOC-15 §9：文件字节按 UTF-8 与 TOML 解析，字段和插口错误交由声明类型返回。
+/// 读取身份已写全的清单。原生源码清单可用 declaration 配合动态库描述符解析。
 pub fn parse(bytes: &[u8]) -> Result<Manifest> {
     toml::from_str(text(bytes)?).map_err(parameter)
 }
 
-impl TryFrom<RawManifest> for Manifest {
+pub struct Declaration {
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub requires_version: Option<semver::VersionReq>,
+    pub entry: Entry,
+    pub web: Option<Web>,
+}
+
+/// 解析源码清单。原生插件可在描述符探测后补全身份。
+pub fn declaration(bytes: &[u8]) -> Result<Declaration> {
+    let raw: RawManifest = toml::from_str(text(bytes)?).map_err(parameter)?;
+    raw.try_into()
+}
+
+impl TryFrom<RawManifest> for Declaration {
     type Error = cordis_up::WireError;
     fn try_from(raw: RawManifest) -> Result<Self> {
-        instance_name(&raw.name)?;
-        semver::Version::parse(&raw.version).map_err(parameter)?;
+        if let Some(name) = &raw.name {
+            instance_name(name)?;
+        }
+        if let Some(version) = &raw.version {
+            semver::Version::parse(version).map_err(parameter)?;
+        }
+        if raw.requires_version.is_some() && raw.socket != "native" {
+            return Err(parameter("requires_version 适用于带动态库描述符的原生插件"));
+        }
         let entry = match raw.socket.as_str() {
             "native" => {
                 let library = raw
@@ -88,9 +110,8 @@ impl TryFrom<RawManifest> for Manifest {
                 Entry::Native { library }
             }
             "process" => {
-                if raw.protocol != Some(1) {
-                    return Err(parameter("进程插件需要 UP/1"));
-                }
+                let protocol = cordis_artifact::process_protocol(raw.protocol.map(i64::from))
+                    .map_err(parameter)?;
                 let command = raw
                     .command
                     .filter(|command| !command.is_empty() && !command[0].is_empty())
@@ -99,7 +120,7 @@ impl TryFrom<RawManifest> for Manifest {
                     return Err(parameter("进程插件通过启动命令接入"));
                 }
                 Entry::Process {
-                    protocol: 1,
+                    protocol,
                     command,
                     restart: raw.restart.unwrap_or_default(),
                 }
@@ -122,8 +143,61 @@ impl TryFrom<RawManifest> for Manifest {
         Ok(Self {
             name: raw.name,
             version: raw.version,
+            requires_version: raw.requires_version,
             entry,
             web: raw.web,
         })
+    }
+}
+
+impl Declaration {
+    /// 原生来源可传入实际描述符中的名称与版本。独立进程和网页由清单给出身份。
+    pub fn resolve(self, native: Option<(&str, &str)>) -> Result<Manifest> {
+        let (name, version) = match native {
+            Some((name, version)) => {
+                if !matches!(self.entry, Entry::Native { .. }) {
+                    return Err(parameter("进程与网页插件的身份来自清单"));
+                }
+                let (name, version) = cordis_artifact::resolve_native_identity(
+                    self.name.as_deref(),
+                    self.version.as_deref(),
+                    self.requires_version.as_ref(),
+                    name,
+                    version,
+                )
+                .map_err(parameter)?;
+                (name.to_owned(), version.to_owned())
+            }
+            None => {
+                let name = self.name.ok_or_else(|| parameter("插件清单缺少 name"))?;
+                let version = self
+                    .version
+                    .ok_or_else(|| parameter("插件清单缺少 version"))?;
+                if let Some(range) = &self.requires_version {
+                    cordis_artifact::resolve_native_identity(
+                        None,
+                        None,
+                        Some(range),
+                        &name,
+                        &version,
+                    )
+                    .map_err(parameter)?;
+                }
+                (name, version)
+            }
+        };
+        Ok(Manifest {
+            name,
+            version,
+            entry: self.entry,
+            web: self.web,
+        })
+    }
+}
+
+impl TryFrom<RawManifest> for Manifest {
+    type Error = cordis_up::WireError;
+    fn try_from(raw: RawManifest) -> Result<Self> {
+        Declaration::try_from(raw)?.resolve(None)
     }
 }

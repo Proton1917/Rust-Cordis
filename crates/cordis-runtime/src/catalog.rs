@@ -36,6 +36,7 @@ pub struct Package {
 #[derive(Default)]
 pub struct Catalog {
     pub packages: BTreeMap<String, Package>,
+    rejected: BTreeMap<String, (Option<String>, cordis_up::WireError)>,
 }
 
 impl Package {
@@ -60,8 +61,7 @@ impl Catalog {
         options: &RuntimeSettings,
         locations: &Locations,
         previous: &Catalog,
-    ) -> Result<BTreeMap<String, String>> {
-        let mut errors = BTreeMap::new();
+    ) -> Result<()> {
         let mut paths = fs::read_dir(directory)
             .map_err(io_error)?
             .map(|entry| entry.map(|entry| entry.path()).map_err(io_error))
@@ -91,17 +91,26 @@ impl Catalog {
                 continue;
             }
             if path.join("cordis-plugin.toml").is_file() || native(&path) {
-                match inspect(reference.clone(), path, options, locations).await {
+                let mut alias = None;
+                match inspect_source(reference.clone(), path, options, locations, &mut alias).await
+                {
                     Ok(package) => {
+                        self.rejected.remove(&reference);
                         self.packages.insert(reference, package);
                     }
                     Err(problem) => {
-                        errors.insert(reference, problem.to_string());
+                        self.rejected.insert(reference, (alias, problem));
                     }
                 }
             }
         }
-        Ok(errors)
+        Ok(())
+    }
+
+    pub(crate) fn errors(&self) -> impl Iterator<Item = (String, String)> + '_ {
+        self.rejected
+            .iter()
+            .map(|(source, (_, problem))| (source.clone(), problem.to_string()))
     }
 
     /// DOC-11 §10：优先解析精确引用，逻辑名称存在歧义时返回参数错误。
@@ -109,10 +118,28 @@ impl Catalog {
         if let Some(package) = self.packages.get(reference) {
             return Ok(package.clone());
         }
+        if let Some((_, cause)) = self.rejected.get(reference) {
+            return Err(cordis_up::WireError::new(
+                cause.code,
+                format!("插件来源 {reference}：{}", cause.message),
+            ));
+        }
         let mut matches = self.packages.values().filter(|package| {
             package.name == reference && !package.reference.starts_with("installed-")
         });
-        let package = matches.next().ok_or_else(|| missing_reference(reference))?;
+        let package = matches.next().ok_or_else(|| {
+            let failure = self
+                .rejected
+                .iter()
+                .find(|(_, (name, _))| name.as_deref() == Some(reference));
+            match failure {
+                Some((path, (_, cause))) => cordis_up::WireError::new(
+                    cause.code,
+                    format!("插件来源 {path}：{}", cause.message),
+                ),
+                None => missing_reference(reference),
+            }
+        })?;
         if matches.next().is_some() {
             return Err(parameter(format!(
                 "插件 {reference} 有多个来源，请在配置中指定文件或目录名"
@@ -141,13 +168,28 @@ pub async fn inspect(
     options: &RuntimeSettings,
     locations: &Locations,
 ) -> Result<Package> {
+    inspect_source(reference, source, options, locations, &mut None).await
+}
+
+async fn inspect_source(
+    reference: String,
+    source: PathBuf,
+    options: &RuntimeSettings,
+    locations: &Locations,
+    alias: &mut Option<String>,
+) -> Result<Package> {
     let source = source.canonicalize().map_err(io_error)?;
-    let (declared, directory, entry) = if source.is_dir() {
-        let declared = manifest::parse(&storage::read(&source.join("cordis-plugin.toml"))?)?;
-        (Some(declared.clone()), source.clone(), declared.entry)
+    let declaration = if source.is_dir() {
+        let declared = manifest::declaration(&storage::read(&source.join("cordis-plugin.toml"))?)?;
+        alias.clone_from(&declared.name);
+        Some(declared)
+    } else {
+        None
+    };
+    let (directory, entry) = if let Some(declared) = &declaration {
+        (source.clone(), declared.entry.clone())
     } else {
         (
-            None,
             source.parent().expect("plugin parent").to_owned(),
             Entry::Native {
                 library: source.clone(),
@@ -161,20 +203,23 @@ pub async fn inspect(
         other => other,
     };
     let descriptor = if let Entry::Native { library } = &entry {
-        let descriptor = native_description(library, &directory, options, locations).await?;
-        if let Some(declared) = &declared
-            && (declared.name != descriptor.name || declared.version != descriptor.version)
-        {
-            return Err(parameter("插件清单与原生描述符的名称或版本冲突"));
-        }
-        Some(descriptor)
+        let native = native_description(library, &directory, options, locations).await?;
+        alias.get_or_insert_with(|| native.name.clone());
+        Some(native)
     } else {
         None
     };
-    let (name, version) = match (&declared, &descriptor) {
-        (Some(declared), _) => (declared.name.clone(), declared.version.clone()),
-        (_, Some(descriptor)) => (descriptor.name.clone(), descriptor.version.clone()),
-        _ => return Err(parameter("插件来源缺少清单或原生描述符")),
+    let (name, version, web) = match (declaration, &descriptor) {
+        (Some(declared), native) => {
+            let info = declared.resolve(
+                native
+                    .as_ref()
+                    .map(|d| (d.name.as_str(), d.version.as_str())),
+            )?;
+            (info.name, info.version, info.web)
+        }
+        (None, Some(native)) => (native.name.clone(), native.version.clone(), None),
+        (None, None) => return Err(parameter("插件来源缺少清单或原生描述符")),
     };
     Ok(Package {
         reference,
@@ -183,7 +228,7 @@ pub async fn inspect(
         source,
         directory,
         entry,
-        web: declared.and_then(|manifest| manifest.web),
+        web,
         descriptor,
     })
 }

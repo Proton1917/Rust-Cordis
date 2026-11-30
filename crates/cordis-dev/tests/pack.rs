@@ -323,6 +323,13 @@ component='counter'
         ),
     )
     .unwrap();
+    let store_source = deployment.join("plugins/store");
+    fs::create_dir_all(&store_source).unwrap();
+    fs::write(
+        store_source.join("cordis-plugin.toml"),
+        "socket='native'\nlibrary='shared'\nrequires_version='~0.1'\n",
+    )
+    .unwrap();
     let deployed = release(&deployment, &tools().binaries, false);
     let snapshot = activate(&deployment, &deployed, 2);
     assert_eq!(snapshot["groups"].as_array().unwrap().len(), 1);
@@ -330,6 +337,21 @@ component='counter'
         toml::from_str(&fs::read_to_string(deployed.join("cordis.toml")).unwrap()).unwrap();
     for (instance, package) in [("store", "memory"), ("counter", "counter")] {
         let plugin = manifest["instance"][instance]["plugin"].as_str().unwrap();
+        if instance == "store" {
+            let resolved: toml::Table = toml::from_str(
+                &fs::read_to_string(
+                    deployed
+                        .join("plugins")
+                        .join(plugin)
+                        .join("cordis-plugin.toml"),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(resolved["name"].as_str(), Some("kv"));
+            assert_eq!(resolved["version"].as_str(), Some("0.1.0"));
+            assert!(!resolved.contains_key("requires_version"));
+        }
         let path = deployed
             .join("plugins")
             .join(plugin)

@@ -1,5 +1,7 @@
 # `cordis-registry/v1` 插件索引格式
 
+注册表索引支持 UTF-8 JSON 和 TOML，文件开头可带 UTF-8 BOM。解析器按去除 BOM 后的文本识别格式，产物下载仍按索引中的大小和摘要校验。
+
 `cordis-registry/v1` 定义插件索引文件的 JSON 和 TOML 格式，给外部的 `installer` 插件用来查找、下载、校验和缓存插件。核心进程（`cordis` / `cordis-runtime`）不读这份格式，也不包含任何网络代码。
 
 ## 示例

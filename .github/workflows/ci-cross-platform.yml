@@ -64,6 +64,7 @@ jobs:
       - name: Run Rust workspace unit tests and process-tree tests
         run: |
           cargo test --locked --workspace --lib -- --test-threads=2
+          cargo test --locked -p cordis-runtime --test configuration
           cargo test --locked -p cordis-process --tests
       - name: Build and test TypeScript SDK and JS compat host
         run: |

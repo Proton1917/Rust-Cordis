@@ -93,7 +93,7 @@ async function main() {
         throw new Error(`Compat manifest not found: ${manifestPath}`);
     }
     const manifestDir = path.dirname(manifestPath);
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8").replace(/^\uFEFF/, ""));
     const hostName = manifest.name || "cordis-compat-node";
     const hostVersion = manifest.version || "0.1.0";
     const plugins = manifest.plugins ?? [];
@@ -102,8 +102,18 @@ async function main() {
     const components = [];
 
     for (const spec of plugins) {
-        const entryPath = path.resolve(manifestDir, spec.entry);
-        const mod = await import(pathToFileURL(entryPath).href);
+        let mod;
+        try {
+            mod = await import(pathToFileURL(path.resolve(manifestDir, spec.entry)).href);
+        } catch (cause) {
+            // 具名组件的装载错误归该组件，其他入口继续完成宿主握手。
+            const name = spec.name || (typeof spec.entry === "string" && path.parse(spec.entry).name);
+            if (!name) throw cause;
+            const failure = new Error(`组件 ${name} 的入口 ${spec.entry} 加载失败：${cause?.message ?? String(cause)}`, {cause});
+            console.error(failure.message);
+            components.push(sdk.defineComponent({name, async apply() { throw failure; }}));
+            continue;
+        }
         const exported = mod.default ?? mod;
         const interfaceMap = spec.interfaces ?? {};
 

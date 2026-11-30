@@ -13,6 +13,9 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
+mod manifest_policy;
+pub use manifest_policy::{process_protocol, resolve_native_identity};
+
 /// Return the canonical target relative to the artifact root.
 pub fn link_target(path: &Path, root: &Path) -> io::Result<PathBuf> {
     let resolved = path.canonicalize()?;

@@ -2,7 +2,7 @@
 
 形式化工程覆盖上下文范式的效应代数、反应式依赖与插件组合，以及生命周期决策、内核字段与上下文表示、依赖图构造、原子与异步执行、资源所有权、CBOR 与协议请求、持久化程序及恢复、上游状态模拟、组件事实来源和跨模块组合。Lean 4.19.0 检查状态模型与表示精化的定理；受限源码解析器为实际表达式和控制流生成任意参数证书；原样源码探针及 Rust、TypeScript、Python 回归检查具体执行。各类证据分别记录，并绑定到当前源码摘要。
 
-`formal/` 包含 34 个证明模块。生命周期、JS 兼容宿主事件派发与 MCP 整数求和使用从 Lean 程序生成的生产代码。各模块涉及的源文件、公开入口、定理、前提与回归命令列在 `formal/bridges/*.json`。`tools/verify_semantics.py` 检查模块清单、全部 Lean 声明和公理依赖，核对生成物并执行源码探针与公开接口调用。[上下文范式](context-paradigm.md) · [宿主与 MCP 的证明和实现对应关系](../formal/bridges/host-contracts.json)
+`formal/` 包含 35 个证明模块。生命周期、JS 兼容宿主事件派发与 MCP 整数求和及插件清单兼容决策使用从 Lean 程序生成的生产代码。各模块涉及的源文件、公开入口、定理、前提与回归命令列在 `formal/bridges/*.json`。`tools/verify_semantics.py` 检查模块清单、全部 Lean 声明和公理依赖，核对生成物并执行源码探针与公开接口调用。[上下文范式](context-paradigm.md) · [宿主与 MCP 的证明和实现对应关系](../formal/bridges/host-contracts.json)
 
 生命周期参考分支的来源是提交 `7e4dd5e41445be82af10def53fae315b5b83f7ea` 的 `fiber.rs` 和 `effect.rs`。上游 TypeScript 来源固定为 `261c5fdae6edb54e7ed4f071024f530acd18903b`。行为条款见[组件组合的行为规格](01-semantics.md)，实际场景映射见[上游一致性矩阵](04-conformance.md)。
 
@@ -141,6 +141,8 @@ codec 的相等关系遵循实际表示：Rust/ciborium 浮点缩窄在扩展后
 ## 复现与持续验证
 
 ### 全仓证书范围
+
+原生清单兼容策略同时用于发现与打包。模型证明成功时返回实际库的身份，显式名称和版本均匹配，且版本满足已声明的范围。进程协议判定接受缺省值或受支持的协议号。生成模块绑定这组判断，主机的描述符读取及 SemVer 库求值属于实现前提。[清单模型](../formal/ManifestCompatibility.lean) · [接口和假设](../formal/bridges/manifest.json)
 
 验证报告中的 `workspace_dependency_certificate` 保存 Cargo 实际声明的工作区成员、内部依赖边以及 Lean 已检查的具体证书。验证器纳入普通依赖、构建依赖、可选依赖和各平台的条件依赖。对任意长度的内部生产依赖路径，框架 crate 保持在框架内，可发布 crate 的内部依赖也可发布，生产包的依赖路径与测试工具库分离。运行时动态加载的插件、仓库外部依赖和各包的业务逻辑分别由对应契约和运行验证约束。[图上的定理](../formal/WorkspaceGraph.lean) · [证书的输入与假设](../formal/bridges/workspace.json)
 

@@ -60,6 +60,7 @@ PROOFS = {
     "CompatDispatch.lean": "Cordis.CompatDispatch",
     "McpInteger.lean": "Cordis.McpInteger",
     "WorkspaceGraph.lean": "Cordis.WorkspaceGraph",
+    "ManifestCompatibility.lean": "Cordis.ManifestCompatibility",
 }
 PROGRAMS = {"Generate.lean", "Audit.lean", "KernelVectors.lean", "ProtocolProbe.lean",
             "UpstreamVectors.lean", "BindingGraphVectors.lean", "NativeVectors.lean",
@@ -296,6 +297,8 @@ def host_outputs(lake: str, rustfmt: str) -> dict[Path, str]:
     cases = json.loads(run(command + ["sum-cases"]).stdout)
     return {
         ROOT / "hosts/cordis-compat-node/src/event-dispatch.mjs": events,
+        ROOT / "crates/cordis-artifact/src/manifest_policy.rs": run(
+            [rustfmt, "--edition=2024", "--emit=stdout"], input_text=run(command + ["manifest"]).stdout).stdout,
         ROOT / "plugins/mcp/src/sum.rs": rust,
         ROOT / "plugins/mcp/tests/sum-cases.json": json.dumps(cases, ensure_ascii=False, indent=2) + "\n",
     }
