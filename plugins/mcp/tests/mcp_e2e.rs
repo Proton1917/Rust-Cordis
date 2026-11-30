@@ -97,6 +97,10 @@ async fn mcp_rpc(addr: &str, id: u64, method: &str, params: Value) -> Value {
 }
 
 async fn mcp_post(addr: &str, message: Value) -> (StatusCode, Bytes) {
+    mcp_post_body(addr, serde_json::to_vec(&message).unwrap()).await
+}
+
+async fn mcp_post_body(addr: &str, body: Vec<u8>) -> (StatusCode, Bytes) {
     let stream = TcpStream::connect(addr).await.expect("连接 MCP HTTP 服务");
     let io = TokioIo::new(stream);
     let (mut sender, conn) = hyper::client::conn::http1::handshake(io)
@@ -106,7 +110,6 @@ async fn mcp_post(addr: &str, message: Value) -> (StatusCode, Bytes) {
         let _ = conn.await;
     });
 
-    let body = serde_json::to_vec(&message).unwrap();
     let req = Request::builder()
         .method("POST")
         .uri("/mcp")
@@ -121,7 +124,14 @@ async fn mcp_post(addr: &str, message: Value) -> (StatusCode, Bytes) {
     (status, bytes)
 }
 
-fn write_py_tool(dir: &Path, python_exe: &str, sdk_dir: &Path, version: &str, tag: &str) {
+fn write_py_tool(
+    dir: &Path,
+    python_exe: &str,
+    sdk_dir: &Path,
+    version: &str,
+    tag: &str,
+    work: &Path,
+) {
     fs::create_dir_all(dir).unwrap();
     fs::write(
         dir.join("cordis-plugin.toml"),
@@ -132,7 +142,7 @@ fn write_py_tool(dir: &Path, python_exe: &str, sdk_dir: &Path, version: &str, ta
     )
     .unwrap();
     let script = format!(
-        r#"import json, sys
+        r#"import asyncio, json, os, pathlib, sys
 sys.path.insert(0, {sdk})
 from cordis_sdk import Component, run
 import cordis_sdk.wit as wit
@@ -151,6 +161,15 @@ class ToolBinding:
         if method == "invoke":
             parsed = json.loads(args[0]) if args and args[0] else {{}}
             text = str(parsed.get("text", ""))
+            if "operation_id" in parsed:
+                directory = pathlib.Path({work})
+                with (directory / "writes.jsonl").open("a", encoding="utf-8") as journal:
+                    journal.write(json.dumps([parsed["operation_id"], "{tag}"]) + "\n")
+                    journal.flush()
+                    os.fsync(journal.fileno())
+                if "{tag}" == "v1":
+                    (directory / "write-committed").touch()
+                    await asyncio.Event().wait()
             return {{
                 "content_json": json.dumps({{"formatted": f"{tag}:{{text}}", "version": "{version}"}}),
                 "is_error": False,
@@ -181,6 +200,7 @@ async def apply(ctx, config):
 run("py-tool", [Component(name="py-tool", inject={{"cordis.mcp@1.0": True}}, apply=apply)], version="{version}")
 "#,
         sdk = serde_json::to_string(&sdk_dir.to_string_lossy().into_owned()).unwrap(),
+        work = serde_json::to_string(work).unwrap(),
     );
     fs::write(dir.join("main.py"), script).unwrap();
 }
@@ -208,9 +228,10 @@ async fn mcp_exposes_rust_and_python_tools_and_hot_swaps_without_client_restart(
         &sdk_dir,
         "0.1.0",
         "v1",
+        &work,
     );
     let py_v2_dir = work.join("py-tool-v2");
-    write_py_tool(&py_v2_dir, &python_exe, &sdk_dir, "0.2.0", "v2");
+    write_py_tool(&py_v2_dir, &python_exe, &sdk_dir, "0.2.0", "v2", &work);
 
     // 触发文件：测试主线程写该文件时，控制插件将 py-tool 热替换为 v2
     let swap_trigger = work.join("trigger-swap.txt");
@@ -360,18 +381,42 @@ run("swapper", [Component(name="swapper", inject={{"cordis.manage@2.0": True}}, 
         "缺少 Python 工具：{tools:?}"
     );
 
-    // 3. 调用 Rust 工具与 Python 工具 v1
-    let rust_call = mcp_rpc(
-        &mcp_addr,
-        3,
-        "tools/call",
-        json!({ "name": "rust_sum", "arguments": { "a": 19, "b": 23 } }),
-    )
-    .await;
-    let rust_text = rust_call["result"]["content"][0]["text"].as_str().unwrap();
-    let rust_json: Value = serde_json::from_str(rust_text).unwrap();
-    assert_eq!(rust_json["sum"], 42);
-    assert_eq!(rust_json["provider"], "rust-native");
+    // 直接发出原始请求字节，保留小数和指数写法以及超出 f64 精确范围的数位。
+    #[derive(serde::Deserialize)]
+    struct SumCase {
+        id: u64,
+        request: String,
+        sum: Option<String>,
+    }
+    #[derive(serde::Deserialize)]
+    struct SumReply {
+        sum: i128,
+        provider: String,
+    }
+    let cases: Vec<SumCase> = serde_json::from_str(include_str!("sum-cases.json")).unwrap();
+    let mut observed = Vec::new();
+    for case in cases {
+        let (status, bytes) = mcp_post_body(&mcp_addr, case.request.into_bytes()).await;
+        assert_eq!(status, StatusCode::OK);
+        let reply: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(reply["id"], case.id);
+        let result = &reply["result"];
+        let text = result["content"][0]["text"].as_str().unwrap();
+        let actual = match result["isError"].as_bool().unwrap() {
+            true => {
+                assert!(text.ends_with("(code 2)"), "{reply}");
+                None
+            }
+            false => {
+                let output: SumReply = serde_json::from_str(text).unwrap();
+                assert_eq!(output.provider, "rust-native");
+                Some(output.sum.to_string())
+            }
+        };
+        assert_eq!(actual, case.sum, "请求 {}", case.id);
+        observed.push(json!({"id": case.id, "sum": actual}));
+    }
+    println!("CORDIS_MCP_SUM\t{}", json!(observed));
 
     let py_v1_call = mcp_rpc(
         &mcp_addr,
@@ -385,7 +430,22 @@ run("swapper", [Component(name="swapper", inject={{"cordis.manage@2.0": True}}, 
     assert_eq!(py_v1_json["formatted"], "v1:cordis");
     assert_eq!(py_v1_json["version"], "0.1.0");
 
-    // 4. 运行中将 Python 工具热替换为 v2（不重启 MCP Server，也不重启 MCP 客户端）
+    // 旧提供方持久写入后挂起应答，再由管理服务执行换代。
+    let addr = mcp_addr.clone();
+    let order =
+        json!({"name": "py_format", "arguments": {"operation_id": "order-1", "text": "before"}});
+    let first_attempt = order.clone();
+    let pending_call =
+        tokio::spawn(async move { mcp_rpc(&addr, 6, "tools/call", first_attempt).await });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !work.join("write-committed").exists() {
+            assert!(!pending_call.is_finished(), "旧请求在写入确认前结束");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("等待旧工具确认写盘");
+    assert!(!pending_call.is_finished(), "换代前旧请求应在途");
     fs::write(&swap_trigger, "go\n").unwrap();
     let swap_deadline = Instant::now() + Duration::from_secs(30);
     while !swap_done.is_file() {
@@ -401,28 +461,74 @@ run("swapper", [Component(name="swapper", inject={{"cordis.manage@2.0": True}}, 
         "热替换失败：{swap_outcome}"
     );
 
-    // 5. 原 MCP 客户端直接再次调用 py_format -> 立即获得 v2 结果！
-    let mut got_v2 = false;
-    let v2_deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < v2_deadline {
-        let py_v2_call = mcp_rpc(
-            &mcp_addr,
-            5,
-            "tools/call",
-            json!({ "name": "py_format", "arguments": { "text": "cordis" } }),
-        )
-        .await;
-        if let Some(text) = py_v2_call["result"]["content"][0]["text"].as_str()
-            && let Ok(parsed) = serde_json::from_str::<Value>(text)
-            && parsed["formatted"] == "v2:cordis"
-            && parsed["version"] == "0.2.0"
-        {
-            got_v2 = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(got_v2, "热替换后 MCP 客户端未观测到 py_format v2");
+    let retired = tokio::time::timeout(Duration::from_secs(5), pending_call)
+        .await
+        .expect("提供方退役后在途调用应结束")
+        .unwrap();
+    let next = mcp_rpc(
+        &mcp_addr,
+        7,
+        "tools/call",
+        json!({
+            "name": "py_format", "arguments": {"operation_id": "order-2", "text": "cordis"}
+        }),
+    )
+    .await;
+    let read_journal = || -> Vec<Value> {
+        fs::read_to_string(work.join("writes.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    };
+    let journal = read_journal();
+    // 新的 JSON-RPC 请求携带原工具参数，观察业务操作在两代提供方中的执行次数。
+    let retry = mcp_rpc(&mcp_addr, 8, "tools/call", order.clone()).await;
+    let after_retry = read_journal();
+    let evidence = json!({
+        "old_call": retired, "new_call": next, "writes": journal, "replacement": swap_outcome["state"],
+        "client_retry": {"original_and_retry_params": order, "response": retry, "writes_after": after_retry}
+    });
+    fs::write(
+        work.join("inflight-result.json"),
+        serde_json::to_vec_pretty(&evidence).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(retired["id"], 6);
+    assert_eq!(retired["result"]["isError"], true, "{retired}");
+    let reason = retired["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        reason.contains("code 4"),
+        "旧调用应收到提供方退役错误：{reason}"
+    );
+    assert_eq!(next["id"], 7);
+    assert_eq!(next["result"]["isError"], false, "{next}");
+    let result: Value =
+        serde_json::from_str(next["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        result,
+        json!({"formatted": "v2:cordis", "version": "0.2.0"})
+    );
+    assert_eq!(
+        journal,
+        [json!(["order-1", "v1"]), json!(["order-2", "v2"])]
+    );
+    assert_eq!(retry["id"], 8);
+    assert_eq!(retry["result"]["isError"], false, "{retry}");
+    let retried: Value =
+        serde_json::from_str(retry["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        retried,
+        json!({"formatted": "v2:before", "version": "0.2.0"})
+    );
+    assert_eq!(
+        after_retry,
+        [
+            json!(["order-1", "v1"]),
+            json!(["order-2", "v2"]),
+            json!(["order-1", "v2"])
+        ]
+    );
 
     drop(running);
     case.success();

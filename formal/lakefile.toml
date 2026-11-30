@@ -1,6 +1,6 @@
 name = "cordis_semantics"
 version = "0.1.0"
-defaultTargets = ["Lifecycle", "Effects", "Admission", "Scopes", "DecisionProgram", "KernelRefinement", "Bindings", "Execution", "NativeOwnership", "Routing", "Protocol", "Persistence", "SdkProtocol", "Deployment", "Upstream", "KernelSemantics", "BindingGraph", "UpstreamSimulation", "Concurrency", "AsyncSemantics", "WireSemantics", "RequestSemantics", "CborSemantics", "StorageProgram", "StorageControlFlow", "DirectoryInitialization", "Architecture", "Composition", "RevertibleEffects", "ReactiveCoeffects", "PluginPrinciple", "Audit"]
+defaultTargets = ["Lifecycle", "Effects", "Admission", "Scopes", "DecisionProgram", "KernelRefinement", "Bindings", "Execution", "NativeOwnership", "Routing", "Protocol", "Persistence", "SdkProtocol", "Deployment", "Upstream", "KernelSemantics", "BindingGraph", "UpstreamSimulation", "Concurrency", "AsyncSemantics", "WireSemantics", "RequestSemantics", "CborSemantics", "StorageProgram", "StorageControlFlow", "DirectoryInitialization", "Architecture", "Composition", "RevertibleEffects", "ReactiveCoeffects", "PluginPrinciple", "CompatDispatch", "McpInteger", "WorkspaceGraph", "Audit"]
 
 [[lean_lib]]
 name = "Lifecycle"
@@ -97,3 +97,12 @@ name = "PluginPrinciple"
 
 [[lean_lib]]
 name = "Audit"
+
+[[lean_lib]]
+name = "CompatDispatch"
+
+[[lean_lib]]
+name = "McpInteger"
+
+[[lean_lib]]
+name = "WorkspaceGraph"

@@ -1,116 +1,79 @@
-"""Verify pure Web source confirmation with a real core and SDK registry process.
-
-Build cordis, install the Python SDK dependencies, then run with CORDIS_BINARY
-pointing at the built core. The registry fixture implements the HTTP asset
-registration interface; asset identity is checked without launching a browser.
-"""
+import json
+import os
 from pathlib import Path
-import json, os, signal, subprocess, sys, tempfile, time
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
 
-REPO = Path(__file__).resolve().parents[2]
-BINARY = Path(os.environ.get("CORDIS_BINARY", str(REPO / "target/debug/cordis")))
-CASE_DIRECTORY = tempfile.TemporaryDirectory(prefix="cordis-web-source-")
-CASE = Path(CASE_DIRECTORY.name)
-OUT = CASE / "observations"
-OUT.mkdir()
-(CASE/'plugins/webmock').mkdir(parents=True)
-(CASE/'plugins/panel/web').mkdir(parents=True)
-mock='''from cordis_sdk import Component, run
-import types
-class Registry:
-    def __init__(self): self.next = 0
-    def register(self, fields):
-        self.next += 1
-        return self.next
-    def activate(self, value): return None
-    def unregister(self, value): return None
-async def dispatch(provider, transport, interface, method, values):
-    return getattr(provider, method)(*values)
-binding=types.SimpleNamespace(SCHEMA={"services":[{"interface":"cordis.web@1.1","methods":[{"name":name} for name in ("register","activate","unregister")]}]},dispatch=dispatch)
-async def apply(context, config):
-    await context.provide("cordis.web@1.1",Registry(),binding)
-run("webmock", [Component("registry",apply,provides=("cordis.web@1.1",))])
-'''
-(CASE/'plugins/webmock/main.py').write_text(mock)
-(CASE/'plugins/webmock/cordis-plugin.toml').write_text('name="webmock"\nversion="0.1.0"\nsocket="process"\nprotocol=1\ncommand=['+json.dumps(sys.executable)+', "-B", "main.py"]\n')
-(CASE/'plugins/panel/cordis-plugin.toml').write_text('name="panel"\nversion="0.1.0"\nsocket="web"\n[web]\nassets="web"\nmount="/panel"\nentry="index.js"\n')
-(CASE/'plugins/panel/web/index.js').write_text('version_one\n')
-(CASE/'cordis.toml').write_text('''format_version=2
-[runtime]
-checkpoint_ms=0
-confirm_ms=0
-lifecycle_timeout_ms=3000
-invoke_timeout_ms=3000
-[instance.registry]
-plugin="webmock"
-[instance.panel]
-plugin="panel"
-''')
-env=os.environ.copy()
-env['PYTHONPATH'] = os.pathsep.join([str(REPO/'sdks/python'), env.get('PYTHONPATH', '')])
-results={'fixture':str(CASE),'scope':'Real core, real Python SDK process, real Web Deployment owner, fake HTTP registry service; no browser page involved','rounds':[], 'python':sys.version, 'platform':sys.platform}
 
-def query(*args):
-    r=subprocess.run([str(BINARY),'status','--config',str(CASE/'cordis.toml'),*args],capture_output=True,text=True,env=env,timeout=3)
-    if r.returncode: raise RuntimeError(r.stderr)
-    return json.loads(r.stdout)
+ROOT = Path(__file__).resolve().parents[2]
 
-def wait_active(p):
-    end=time.monotonic()+12
-    seen=None
-    while time.monotonic()<end:
-        if p.poll() is not None: raise RuntimeError('core exited '+str(p.returncode))
-        try:
-            seen=query()
-            byname={i['name']:i for i in seen['instances']}
-            if byname.get('panel',{}).get('state')=='active' and byname.get('registry',{}).get('state')=='active': return seen
-        except (RuntimeError,KeyError,json.JSONDecodeError): pass
-        time.sleep(.05)
-    raise RuntimeError('activation timeout: '+repr(seen))
 
-def round_(name):
-    with (OUT/(name+'.stderr.log')).open('w') as log:
-        p=subprocess.Popen([str(BINARY),'run','--config',str(CASE/'cordis.toml')],cwd=CASE,env=env,stdout=log,stderr=log)
-        try:
-            status=wait_active(p)
-            end = time.monotonic() + 8
-            while True:
-                offline = query('--offline')
-                if 'panel' in offline['instances']:
-                    break
-                if time.monotonic() >= end:
-                    raise AssertionError('active Web owner was not confirmed: ' + repr(offline))
-                time.sleep(.02)
-            panel=next(i for i in status['instances'] if i['name']=='panel')
-            ref=panel['reference']
-            content=(CASE/'plugins'/ref/'web/index.js').read_text()
-            row={'round':name,'panel_state':panel['state'],'panel_reference':ref,'panel_content':content.strip(),'status_names':[i['name'] for i in status['instances']],'offline_sources':offline}
-            (OUT/(name+'.status.json')).write_text(json.dumps(status,indent=2))
-            (OUT/(name+'.offline.json')).write_text(json.dumps(offline,indent=2))
-            results['rounds'].append(row)
-        finally:
-            if p.poll() is None:
-                p.send_signal(signal.SIGTERM)
-                try:p.wait(timeout=8)
-                except subprocess.TimeoutExpired:p.kill();p.wait()
-            results['last_exit']=p.returncode
-            if p.returncode:raise RuntimeError('core shutdown '+str(p.returncode))
-try:
-    round_('first')
-    (CASE/'plugins/panel/web/index.js').write_text('version_two\n')
-    round_('after_source_overwrite')
-    first,second=results['rounds']
-    assert first['panel_state']==second['panel_state']=='active'
-    assert first['offline_sources']['instances']['panel']['installed_reference'] == first['panel_reference']
-    assert first['panel_reference'] == second['panel_reference']
-    assert first['panel_content'] == second['panel_content'] == 'version_one'
-    results['passed'] = True
-    (OUT/'result.json').write_text(json.dumps(results,indent=2))
-    print(json.dumps({'passed': True, 'rounds': results['rounds'], 'last_exit': results['last_exit']}, indent=2))
-except Exception as e:
-    results['error']=repr(e)
-    (OUT/'result.json').write_text(json.dumps(results,indent=2))
-    raise
+class WebSourcesTest(unittest.TestCase):
+    def test_restart_retains_confirmed_web_assets(self):
+        target = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
+        subprocess.run(["cargo", "build", "--locked", "-p", "cordis-runtime", "-p", "cordis-host",
+                        "-p", "cordis-http", "--target-dir", target], cwd=ROOT, check=True)
+        core = target / "debug" / ("cordis.exe" if os.name == "nt" else "cordis")
+        library = {"darwin": "libcordis_http.dylib", "win32": "cordis_http.dll"}.get(sys.platform, "libcordis_http.so")
+        temporary = ROOT / "target/tmp"
+        temporary.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=temporary, prefix="web-sources-") as directory:
+            case = Path(directory)
+            assets = case / "sources/panel/web"
+            assets.mkdir(parents=True)
+            shutil.copyfile(target / "debug" / library, case / "sources" / library)
+            (assets.parent / "cordis-plugin.toml").write_text(
+                'name="panel"\nversion="0.1.0"\nsocket="web"\n[web]\nassets="web"\nmount="/panel"\nentry="index.js"\n')
+            (case / "cordis.toml").write_text(
+                'format_version=2\n[runtime]\nplugin_dir="installed"\nsource_dirs=["sources"]\n'
+                'checkpoint_ms=0\nconfirm_ms=0\n[instance.http]\n'
+                f'plugin="{library}"\ncomponent="http"\nforwarder=true\n'
+                'config={listen="127.0.0.1:0"}\n[instance.panel]\nplugin="panel"\n')
+            references = []
+            for version in (1, 2):
+                (assets / "index.js").write_text(f"export default {version};\n")
+                with (case / f"core-{version}.log").open("w+") as log:
+                    proc = subprocess.Popen([core, "run"], cwd=case, stdout=log, stderr=log,
+                                            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
+                    try:
+                        deadline = time.monotonic() + 15
+                        while proc.poll() is None and time.monotonic() < deadline:
+                            live = subprocess.run([core, "status"], cwd=case, capture_output=True, timeout=5)
+                            if live.returncode == 0:
+                                panel = next((item for item in json.loads(live.stdout)["instances"]
+                                              if item["name"] == "panel" and item["state"] == "active"), None)
+                                if panel:
+                                    offline = subprocess.run([core, "status", "--offline"], cwd=case,
+                                                             capture_output=True, timeout=5)
+                                    if offline.returncode == 0:
+                                        source = json.loads(offline.stdout)["instances"].get("panel")
+                                        if source:
+                                            break
+                            time.sleep(0.05)
+                        else:
+                            log.seek(0)
+                            self.fail(f"等待网页来源确认超时或核心退出：{log.read()}")
+                        self.assertEqual(source["installed_reference"], panel["reference"])
+                        saved = Path(source["plugin_directory"]) / panel["reference"] / "web/index.js"
+                        self.assertEqual(saved.read_text(), "export default 1;\n")
+                        references.append(panel["reference"])
+                    finally:
+                        if proc.poll() is None:
+                            proc.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
+                            try:
+                                proc.wait(timeout=10)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                                proc.wait()
+                                raise
+                    self.assertEqual(proc.returncode, 0)
+            self.assertEqual(references[0], references[1])
 
-finally:
-    CASE_DIRECTORY.cleanup()
+
+if __name__ == "__main__":
+    unittest.main()

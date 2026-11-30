@@ -10,48 +10,7 @@ pub(super) use typescript::typescript_sources;
 
 const MAIN: &str = include_str!("../../templates/python/main.py");
 const REQUIREMENTS: &str = include_str!("../../../../sdks/python/requirements.txt");
-const SDK: &[(&str, &str)] = &[
-    (
-        "metadata.py",
-        include_str!("../../../../sdks/python/cordis_sdk/metadata.py"),
-    ),
-    (
-        "streams.py",
-        include_str!("../../../../sdks/python/cordis_sdk/streams.py"),
-    ),
-    (
-        "http.py",
-        include_str!("../../../../sdks/python/cordis_sdk/http.py"),
-    ),
-    (
-        "__init__.py",
-        include_str!("../../../../sdks/python/cordis_sdk/__init__.py"),
-    ),
-    (
-        "bindings.py",
-        include_str!("../../../../sdks/python/cordis_sdk/bindings.py"),
-    ),
-    (
-        "context.py",
-        include_str!("../../../../sdks/python/cordis_sdk/context.py"),
-    ),
-    (
-        "errors.py",
-        include_str!("../../../../sdks/python/cordis_sdk/errors.py"),
-    ),
-    (
-        "runtime.py",
-        include_str!("../../../../sdks/python/cordis_sdk/runtime.py"),
-    ),
-    (
-        "wire.py",
-        include_str!("../../../../sdks/python/cordis_sdk/wire.py"),
-    ),
-    (
-        "wit.py",
-        include_str!("../../../../sdks/python/cordis_sdk/wit.py"),
-    ),
-];
+const SDK: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/python_sources.rs"));
 
 /// DOC-15 §12.1：部署入口指向项目内源目录，版本副本由运行时管理。
 pub fn python_plugin(project: &Path, name: &str) -> Result<()> {

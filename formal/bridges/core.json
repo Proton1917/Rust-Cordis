@@ -38,6 +38,16 @@
       "evidence_commands": [{"argv": ["cargo", "test", "-p", "cordis", "--test", "dispose_async", "--test", "concurrency"]}]
     },
     {
+      "domain": "compat-async-effect-settlement",
+      "module": "Effects",
+      "production_paths": ["hosts/cordis-compat-node/src/cordis.mjs"],
+      "entrypoints": ["Context.effect", "reportAsyncError"],
+      "theorems": ["Cordis.Effects.rejection_reports_once", "Cordis.Effects.successful_cleanup_has_one_owner"],
+      "assumptions": ["A JavaScript Promise settles once. The probe waits through one Node event-loop turn and uses strict unhandled-rejection handling."],
+      "evidence_level": "transition-model-and-production-trace-comparison",
+      "evidence_commands": [{"argv": ["python3", "tools/verify_semantics.py"]}]
+    },
+    {
       "domain": "generation-bound-effect-admission",
       "module": "Admission",
       "production_paths": ["crates/cordis/src/context.rs", "crates/cordis/src/effect.rs", "crates/cordis/tests/epoch_context.rs"],

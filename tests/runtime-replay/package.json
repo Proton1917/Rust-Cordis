@@ -1,0 +1,11 @@
+{
+  "name": "cordis-runtime-replay",
+  "private": true,
+  "scripts": {
+    "test": "node run.mjs && node run.mjs --late-success",
+    "test:late-success": "node run.mjs --late-success"
+  },
+  "devDependencies": {
+    "cosmokit": "1.8.1"
+  }
+}

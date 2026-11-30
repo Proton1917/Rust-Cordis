@@ -1,0 +1,42 @@
+[
+  {
+    "sum": "42",
+    "request": "{\"jsonrpc\":\"2.0\",\"id\":100,\"method\":\"tools/call\",\"params\":{\"name\":\"rust_sum\",\"arguments\":{\"a\":19,\"b\":23}}}",
+    "id": 100
+  },
+  {
+    "sum": "42",
+    "request": "{\"jsonrpc\":\"2.0\",\"id\":101,\"method\":\"tools/call\",\"params\":{\"name\":\"rust_sum\",\"arguments\":{\"a\":19.0,\"b\":23}}}",
+    "id": 101
+  },
+  {
+    "sum": "9007199254740994",
+    "request": "{\"jsonrpc\":\"2.0\",\"id\":102,\"method\":\"tools/call\",\"params\":{\"name\":\"rust_sum\",\"arguments\":{\"a\":9007199254740993.0,\"b\":1e0}}}",
+    "id": 102
+  },
+  {
+    "sum": "-9223372036854775809",
+    "request": "{\"jsonrpc\":\"2.0\",\"id\":103,\"method\":\"tools/call\",\"params\":{\"name\":\"rust_sum\",\"arguments\":{\"a\":-9223372036854775808,\"b\":-1}}}",
+    "id": 103
+  },
+  {
+    "sum": "18446744073709551614",
+    "request": "{\"jsonrpc\":\"2.0\",\"id\":104,\"method\":\"tools/call\",\"params\":{\"name\":\"rust_sum\",\"arguments\":{\"a\":9223372036854775807,\"b\":9223372036854775807}}}",
+    "id": 104
+  },
+  {
+    "sum": null,
+    "request": "{\"jsonrpc\":\"2.0\",\"id\":105,\"method\":\"tools/call\",\"params\":{\"name\":\"rust_sum\",\"arguments\":{\"a\":19}}}",
+    "id": 105
+  },
+  {
+    "sum": null,
+    "request": "{\"jsonrpc\":\"2.0\",\"id\":106,\"method\":\"tools/call\",\"params\":{\"name\":\"rust_sum\",\"arguments\":{\"a\":19.000000000000000001,\"b\":23}}}",
+    "id": 106
+  },
+  {
+    "sum": null,
+    "request": "{\"jsonrpc\":\"2.0\",\"id\":107,\"method\":\"tools/call\",\"params\":{\"name\":\"rust_sum\",\"arguments\":{\"a\":9223372036854775808,\"b\":0}}}",
+    "id": 107
+  }
+]

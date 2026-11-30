@@ -3,68 +3,7 @@
 use super::{Result, create, write_new};
 use std::{fs, path::Path};
 
-const SDK: &[(&str, &str)] = &[
-    (
-        "metadata.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/metadata.ts"),
-    ),
-    (
-        "resources.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/resources.ts"),
-    ),
-    (
-        "streams.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/streams.ts"),
-    ),
-    (
-        "streams-node.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/streams-node.ts"),
-    ),
-    (
-        "http.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/http.ts"),
-    ),
-    (
-        "index.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/index.ts"),
-    ),
-    (
-        "types.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/types.ts"),
-    ),
-    (
-        "budget.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/budget.ts"),
-    ),
-    (
-        "wire.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/wire.ts"),
-    ),
-    (
-        "context.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/context.ts"),
-    ),
-    (
-        "runtime.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/runtime.ts"),
-    ),
-    (
-        "node.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/node.ts"),
-    ),
-    (
-        "bindings.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/bindings.ts"),
-    ),
-    (
-        "wit.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/wit.ts"),
-    ),
-    (
-        "cbor-x.d.ts",
-        include_str!("../../../../../sdks/typescript/cordis-sdk/src/cbor-x.d.ts"),
-    ),
-];
+const SDK: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/typescript_sources.rs"));
 
 pub fn typescript_plugin(project: &Path, name: &str) -> Result<()> {
     create(project, name, write_typescript)

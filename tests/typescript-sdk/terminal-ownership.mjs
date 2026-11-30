@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
+import {EventEmitter, once} from "node:events";
+import {closeSync, fstatSync, openSync} from "node:fs";
 import {PassThrough} from "node:stream";
 import {test} from "node:test";
 import {setTimeout as delay} from "node:timers/promises";
 import "../../sdks/typescript/cordis-sdk/dist/node.js";
+import {Service} from "../../sdks/typescript/cordis-sdk/dist/bindings.js";
+import {OwnedResource} from "../../sdks/typescript/cordis-sdk/dist/resources.js";
 import {Runtime, withSignal} from "../../sdks/typescript/cordis-sdk/dist/runtime.js";
+import {fields} from "../../sdks/typescript/cordis-sdk/dist/types.js";
+import {Tagged} from "../../sdks/typescript/cordis-sdk/dist/wit.js";
 
 function fixture(limits = {}) {
     const input = new PassThrough();
@@ -54,6 +60,86 @@ test("cancellation claims pending before a same-turn late response", async () =>
         assert.equal(f.runtime.connection.pending.size, 0);
         assert.equal(f.runtime.imports.size, 0);
     } finally { await f.close(); }
+});
+
+test("cancelled call releases a late file handle and the same connection serves the next call", async t => {
+    const requests = new PassThrough();
+    const responses = new PassThrough();
+    const delivery = new PassThrough();
+    const caller = new Runtime("caller", "1", [], delivery, requests);
+    const provider = new Runtime("files", "1", [], requests, responses);
+    const released = new EventEmitter();
+    const entered = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    let file;
+    let closes = 0;
+    class FileHandle extends OwnedResource {
+        fd = openSync(new URL(import.meta.url), "r");
+        size() { return fstatSync(this.fd).size; }
+        close() {
+            closeSync(this.fd);
+            closes++;
+            released.emit("close");
+        }
+    }
+    const name = "test.files@1.0";
+    const fileInterface = "test.file@1.0";
+    const binding = {
+        Tagged,
+        SCHEMA: {services: [
+            {interface: name, methods: [{name: "open"}, {name: "echo"}]},
+            {interface: fileInterface, methods: [{name: "size"}]},
+        ]},
+        async dispatch(service, transport, _interface, method, args) {
+            if (method === "open") return transport.exportResource(await service.open(), fileInterface, false);
+            return service[method](...args);
+        },
+    };
+    const object = provider.offer(new Service({
+        async open() {
+            entered.resolve();
+            await finish.promise;
+            file = new FileHandle();
+            return file;
+        },
+        echo(value) { return value; },
+    }, binding, name));
+    const invoke = (method, args) => caller.connection.request("invoke", {object, method, args, refs: []});
+    const serving = Promise.all([caller.connection.serve(), provider.connection.serve()]);
+    try {
+        // 工具接单后暂存去程控制帧，使调用方取消与提供方返回资源在传输中交错。
+        const buffered = once(responses, "readable", {signal: AbortSignal.timeout(5000)});
+        const abort = new AbortController();
+        const call = withSignal(abort.signal, () => invoke("open", []));
+        const cancelled = assert.rejects(call, {code: 7});
+        await entered.promise;
+        requests.cork();
+        abort.abort();
+        await cancelled;
+        finish.resolve();
+        await buffered;
+        assert.ok(fstatSync(file.fd).isFile());
+        const closed = once(released, "close", {signal: AbortSignal.timeout(5000)});
+        requests.uncork();
+        responses.pipe(delivery);
+        await closed;
+        assert.throws(() => fstatSync(file.fd), {code: "EBADF"});
+        const next = await invoke("echo", ["still connected"]);
+        try {
+            assert.equal(fields(next.value).value, "still connected");
+            assert.equal(closes, 1);
+            t.diagnostic(`cancel=7, file=EBADF, closes=${closes}, next=${fields(next.value).value}`);
+        } finally { next.close(); }
+    } finally {
+        finish.resolve();
+        requests.uncork();
+        responses.unpipe(delivery);
+        requests.end();
+        responses.end();
+        delivery.end();
+        try { await serving; }
+        finally { if (file && closes === 0) file.close(); }
+    }
 });
 
 test("an accepted response survives its former timeout", async () => {

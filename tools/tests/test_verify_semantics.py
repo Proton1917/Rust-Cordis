@@ -1,4 +1,3 @@
-import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -8,9 +7,8 @@ import unittest
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "verify_semantics.py"
-SPEC = importlib.util.spec_from_file_location("verify_semantics", SCRIPT)
-verify = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(verify)
+sys.path.insert(0, str(SCRIPT.parent))
+import verify_semantics as verify
 
 
 class SemanticEvidenceFailures(unittest.TestCase):

@@ -74,7 +74,7 @@ jobs:
       - name: Test Python SDK and release tooling
         run: |
           ${{ matrix.python }} -m pip install -r sdks/python/requirements.txt
-          ${{ matrix.python }} -m unittest tests/python-sdk/test_budgets.py tests/python-sdk/test_callback_admission.py tests/python-sdk/test_cancellation.py -v
+          ${{ matrix.python }} -m unittest discover -s tests/python-sdk -p "test_*.py" -v
           ${{ matrix.python }} -m unittest discover -s tools/tests -p "test_release.py" -v
         env:
           PYTHONPATH: sdks/python
@@ -108,3 +108,11 @@ jobs:
           cordis-dev.exe version
           cordis.exe new (Join-Path $stage "sample") --sdk-path (Resolve-Path "crates/cordis-sdk").Path
           cordis.exe new-plugin hello --rust --project (Join-Path $stage "sample")
+      - name: Preserve smoke-tested release candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: candidate-${{ matrix.target }}
+          path: |
+            target/releases/ci-check/${{ matrix.target }}/cordis-ci-check-*
+            target/releases/ci-check/${{ matrix.target }}/evidence/package.json
+          if-no-files-found: error

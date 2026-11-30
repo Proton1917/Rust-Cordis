@@ -75,6 +75,87 @@ test("提前取消订阅后卸载旧插件，保留另一作用域的新订阅",
     assert.equal(calls, 1);
 });
 
+test("服务启动失败与延迟清理失败向各自的调用方报告", async () => {
+    const root = new Context();
+    const errors = [];
+    root.on("internal/error", function (error) {
+        errors.push([this, error]);
+    });
+    const startupError = new Error("service start failed");
+    let serviceContext;
+    class FailingService extends Service {
+        async start() {
+            serviceContext = this.ctx;
+            throw startupError;
+        }
+    }
+    root.plugin(FailingService);
+    const cleanupError = new Error("late cleanup failed");
+    const pending = Promise.withResolvers();
+    const cancel = root.effect(() => pending.promise);
+    cancel();
+    pending.resolve(async () => { throw cleanupError; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(errors.length, 2);
+    assert.equal(errors.find(([, error]) => error === startupError)?.[0], serviceContext);
+    assert.equal(errors.find(([, error]) => error === cleanupError)?.[0], root);
+    await root.disposeAsync();
+});
+
+test("同步入口接收异步回调时隔离失败，卸载失败插件登记的服务", async () => {
+    const root = new Context();
+    const observed = [];
+    root.on("internal/error", error => observed.push(error.message));
+    const fail = name => Promise.reject(new Error(name));
+    root.plugin(async ctx => {
+        ctx.provide("partial", 1);
+        await fail("plugin");
+    });
+    root.inject([], async ctx => {
+        ctx.provide("temporary", 2);
+        await fail("inject");
+    });
+    root.once("tick", () => fail("emit"));
+    root.emit("tick");
+    root.plugin(ctx => ctx.effect(() => () => fail("dispose"))).dispose();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(observed.sort(), ["dispose", "emit", "inject", "plugin"]);
+    assert.equal(root.partial, undefined);
+    assert.equal(root.temporary, undefined);
+    await root.disposeAsync();
+});
+
+test("并行监听同时发生同步和异步错误，所有监听均被调用", async () => {
+    const root = new Context();
+    root.on("tick", async () => { throw new Error("async"); });
+    root.on("tick", () => { throw new Error("sync"); });
+    let delivered = false;
+    root.on("tick", () => { delivered = true; });
+    await assert.rejects(root.parallel("tick"), error =>
+        error instanceof AggregateError &&
+        error.errors.map(reason => reason.message).join(",") === "async,sync");
+    assert.ok(delivered);
+    await root.disposeAsync();
+});
+
+test("一个消费者激活失败时其部分服务撤回，其他消费者仍收到依赖", () => {
+    const root = new Context();
+    const errors = [];
+    root.on("internal/error", error => errors.push(error.message));
+    root.inject(["dep"], ctx => {
+        ctx.provide("partial", 1);
+        throw new Error("activation");
+    });
+    let received;
+    root.inject(["dep"], ctx => { received = ctx.dep; });
+    root.plugin(ctx => ctx.provide("dep", 42));
+    assert.equal(root.partial, undefined);
+    assert.equal(root.dep, 42);
+    assert.deepEqual(errors, ["activation"]);
+    assert.equal(received, 42);
+    root.dispose();
+});
+
 test("C1: Service class, ctx.plugin, ctx.inject, and strict LIFO ctx.effect cleanup", async () => {
     const events = [];
 

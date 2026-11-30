@@ -2,7 +2,7 @@
 
 形式化工程覆盖上下文范式的效应代数、反应式依赖与插件组合，以及生命周期决策、内核字段与上下文表示、依赖图构造、原子与异步执行、资源所有权、CBOR 与协议请求、持久化程序及恢复、上游状态模拟、组件事实来源和跨模块组合。Lean 4.19.0 检查状态模型与表示精化的定理；受限源码解析器为实际表达式和控制流生成任意参数证书；原样源码探针及 Rust、TypeScript、Python 回归检查具体执行。各类证据分别记录，并绑定到当前源码摘要。
 
-`formal/` 包含 31 个证明模块。生命周期生产路径使用 `formal/Generate.lean` 生成的 `crates/cordis/src/lifecycle_generated.rs`。其余模块给出具体表示的投影、转移关系和所有权不变量，各模块的源文件、入口、定理、前提与回归命令列在 `formal/bridges/*.json`。`tools/verify_semantics.py` 检查模块清单、桥接清单、全部 Lean 声明、公理依赖和实际源码探针，并将结果绑定到文件内容摘要。论文定义及其 Rust 对应关系见[上下文范式](context-paradigm.md)。
+`formal/` 包含 34 个证明模块。生命周期、JS 兼容宿主事件派发与 MCP 整数求和使用从 Lean 程序生成的生产代码。各模块涉及的源文件、公开入口、定理、前提与回归命令列在 `formal/bridges/*.json`。`tools/verify_semantics.py` 检查模块清单、全部 Lean 声明和公理依赖，核对生成物并执行源码探针与公开接口调用。[上下文范式](context-paradigm.md) · [宿主与 MCP 的证明和实现对应关系](../formal/bridges/host-contracts.json)
 
 生命周期参考分支的来源是提交 `7e4dd5e41445be82af10def53fae315b5b83f7ea` 的 `fiber.rs` 和 `effect.rs`。上游 TypeScript 来源固定为 `261c5fdae6edb54e7ed4f071024f530acd18903b`。行为条款见[组件组合的行为规格](01-semantics.md)，实际场景映射见[上游一致性矩阵](04-conformance.md)。
 
@@ -139,6 +139,16 @@ codec 的相等关系遵循实际表示：Rust/ciborium 浮点缩窄在扩展后
 验证范围由具体证明域、源程序连接和环境条件共同界定。Lean 内核检查上述模型、表示投影及受限源码证书。完整 Rust/JavaScript/Python 语言与编译器、提取器和依赖库实现、标准库原语、外部插件、操作系统与存储设备构成实现边界；最终清理另使用明确的派发及回调终止条件。桥接清单对每个域分别给出这些条件，证据文件的 `unproved_boundaries` 保留相同范围。
 
 ## 复现与持续验证
+
+### 全仓证书范围
+
+验证报告中的 `workspace_dependency_certificate` 保存 Cargo 实际声明的工作区成员、内部依赖边以及 Lean 已检查的具体证书。验证器纳入普通依赖、构建依赖、可选依赖和各平台的条件依赖。对任意长度的内部生产依赖路径，框架 crate 保持在框架内，可发布 crate 的内部依赖也可发布，生产包的依赖路径与测试工具库分离。运行时动态加载的插件、仓库外部依赖和各包的业务逻辑分别由对应契约和运行验证约束。[图上的定理](../formal/WorkspaceGraph.lean) · [证书的输入与假设](../formal/bridges/workspace.json)
+
+`project_scope` 从 Git 跟踪文件和工作树中新出现的非忽略文件反查证明契约，并按角色清点仓库内容。`components` 按组件列出生产源码与接口文件，包括 Rust、JS、Python、网页资源和 WIT。`domains` 指向显式引用该路径的证明契约，其定理、入口和前提可在同一报告的 `bridge_contracts` 中查阅。空列表表示该文件缺少这种直接联系。`lean_generated` 标出与本次 Lean 生成结果逐字节核对的生产源码。一个文件可以同时包含已建模的入口和其他代码，文件计数衡量的是关联范围。
+
+JS 事件定理覆盖任意有限登记序列。快照固定访问顺序，每次访问按当时的存活状态决定是否调用监听器。每层延续最多取得一次进入后续中间件的权限。并行结果在所有位置完成时按登记顺序收集错误。生成器把登记、访问、延续和等待操作翻译成 JS，公开的 `Context` 继承这些方法。验证器逐字节核对生成模块，并用四组真实 Node 轨迹检查接入和运行效果。数组、Promise 与回调调度遵循 JavaScript 的运行语义。[事件定理](../formal/CompatDispatch.lean) · [运行观测](../formal/compat_event_probe.mjs)
+
+整数定理把 JSON 数表示为有符号尾数除以十的非负整数次幂，证明操作数的接受条件恰好是能精确表示为 i64，两个操作数的数学和落在 i128 范围内。生成器使用同一组判断和求和表达式输出 Rust 工具实现。Serde 的字段提取、BigDecimal 的规范化、Rust 编译器与代码生成器的翻译属于实现前提。统一验证通过 HTTP 向实际插件发送保留原始数字拼写的请求，再核对结果或参数错误。修改模型后，使用 `tools/verify_semantics.py --write-generated` 更新生产模块和请求向量。[整数定理](../formal/McpInteger.lean) · [生成器](../formal/GenerateHostContracts.lean) · [HTTP 用例](../plugins/mcp/tests/mcp_e2e.rs)
 
 证明检查需要 Python 3.11 或更新版本、Lean/Lake 4.19.0、仓库固定的 Rust 1.96.0 与 `rustfmt`，源码探针还需要 Node.js。CI 使用 Node.js 24.22.3。原生跨编译器验收另需 Rust 1.85.0。Python SDK 回归依赖 `sdks/python/requirements.txt`，TypeScript SDK 回归依赖锁定的 npm workspace。
 

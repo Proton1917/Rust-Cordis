@@ -7,7 +7,7 @@
  *   Rust core remains the single owner of lifecycle timing and LIFO teardown.
  */
 
-import { Context } from "./cordis.mjs";
+import { Context, reportAsyncError } from "./cordis.mjs";
 
 export class DynamicTagged {
     constructor(tag, value) {
@@ -146,7 +146,6 @@ export async function mountCompatPlugin({
     const activeExports = new Map();
     /** @type {Map<string, Promise<void>>} */
     const exportQueues = new Map();
-    /** @type {Array<Promise<void>> | null} */
     let pendingInitial = [];
     let tearingDown = false;
 
@@ -215,21 +214,23 @@ export async function mountCompatPlugin({
         });
     }, `compat:${pluginSpec.name}`);
 
+    function trackInitial(operation) {
+        if (pendingInitial === null) return false;
+        pendingInitial.push(operation.then(() => null, error => ({ error })));
+        return true;
+    }
+
     function publish(logicalName, value, realm) {
         const op = syncExport(logicalName, value, realm);
-        if (pendingInitial !== null) {
-            pendingInitial.push(op);
-        } else {
+        if (!trackInitial(op)) {
             // 同步登记的异步导出错误交给本组件的错误监听器。
-            op.catch(error => {
-                console.error(`[cordis-compat-node] ${pluginSpec.name} ${logicalName}:`, error);
-                return jsRootContext.parallel("internal/error", error);
-            }).catch(console.error);
+            op.catch(error => reportAsyncError(jsRootContext, `${pluginSpec.name} ${logicalName}`, error));
         }
         return op;
     }
 
     const bridge = {
+        trackInitial,
         onProvide: publish,
         onWithdraw(logicalName, _value, realm, nextActive) {
             return publish(logicalName, nextActive, realm);
@@ -270,22 +271,20 @@ export async function mountCompatPlugin({
             ? pluginModule.default
             : pluginModule;
 
-    if (typeof target === "function" && target.prototype?.constructor === target) {
-        jsRootContext.plugin(target, config ?? {});
-    } else if (typeof target === "function") {
-        await target(jsRootContext, config ?? {});
-    } else if (target && typeof target.apply === "function") {
-        await target.apply(jsRootContext, config ?? {});
-    } else {
-        throw new Error(`Compat plugin '${pluginSpec.name}' exports neither default function/Service nor apply()`);
-    }
-
-    // Wait for all JS-provided/withdrawn services during initial activation to settle,
-    // then release pendingInitial so subsequent dynamic registrations do not retain Promises.
     try {
-        while (pendingInitial && pendingInitial.length > 0) {
-            const batch = pendingInitial.splice(0);
-            await Promise.all(batch);
+        if (typeof target === "function" && target.prototype?.constructor === target) {
+            jsRootContext.plugin(target, config ?? {});
+        } else if (typeof target === "function") {
+            await target(jsRootContext, config ?? {});
+        } else if (target && typeof target.apply === "function") {
+            await target.apply(jsRootContext, config ?? {});
+        } else {
+            throw new Error(`Compat plugin '${pluginSpec.name}' exports neither default function/Service nor apply()`);
+        }
+        while (pendingInitial.length > 0) {
+            const results = await Promise.all(pendingInitial.splice(0));
+            const failure = results.find(result => result !== null);
+            if (failure) throw failure.error;
         }
     } finally {
         pendingInitial = null;

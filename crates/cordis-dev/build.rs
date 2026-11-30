@@ -1,12 +1,42 @@
 //! ADR-0032：生成项目使用开发工具构建时所在的既有 Git 修订。
 
-use std::{env, process::Command};
+use std::{env, fs, io::Write, path::Path, process::Command};
 
 fn git(arguments: &[&str]) -> std::io::Result<std::process::Output> {
     Command::new("git").args(arguments).output()
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let output = env::var_os("OUT_DIR").ok_or("Cargo 构建输出目录缺失")?;
+    for (directory, extension, file) in [
+        ("../../sdks/python/cordis_sdk", "py", "python_sources.rs"),
+        (
+            "../../sdks/typescript/cordis-sdk/src",
+            "ts",
+            "typescript_sources.rs",
+        ),
+    ] {
+        println!("cargo:rerun-if-changed={directory}");
+        let mut sources = Vec::new();
+        for entry in fs::read_dir(directory)? {
+            let path = entry?.path();
+            if path.is_file() && path.extension().is_some_and(|ext| ext == extension) {
+                sources.push(path);
+            }
+        }
+        sources.sort();
+        let mut manifest = Vec::new();
+        writeln!(manifest, "&[")?;
+        for path in sources {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or("SDK 文件名需要 UTF-8")?;
+            writeln!(manifest, "({name:?}, {:?}),", fs::read_to_string(&path)?)?;
+        }
+        writeln!(manifest, "]")?;
+        fs::write(Path::new(&output).join(file), manifest)?;
+    }
     println!("cargo:rerun-if-env-changed=CORDIS_SOURCE_REVISION");
     let revision = match env::var("CORDIS_SOURCE_REVISION") {
         Ok(revision) => revision,

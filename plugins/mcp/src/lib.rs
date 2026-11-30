@@ -17,7 +17,7 @@ use axum::{
 use cordis_sdk::{builtin::DataDir, caller as parse_caller, prelude::*};
 use mcp_api::{Mcp, McpTool, ToolResult, ToolSpec};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Value, json, value::RawValue};
 use std::{
     collections::BTreeMap,
     fs,
@@ -28,6 +28,9 @@ use std::{
     },
 };
 use tokio::sync::oneshot;
+
+mod sum;
+use sum::RustSumTool;
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
@@ -161,17 +164,24 @@ struct HttpState {
 #[derive(Deserialize)]
 struct JsonRpcRequest {
     jsonrpc: String,
-    #[serde(default, deserialize_with = "request_id")]
+    #[serde(default, deserialize_with = "present")]
     id: Option<Value>,
     method: String,
     #[serde(default)]
-    params: Value,
+    params: Box<RawValue>,
 }
 
-fn request_id<'de, D: serde::Deserializer<'de>>(
+#[derive(Deserialize)]
+struct ToolCallParams<'a> {
+    name: String,
+    #[serde(default, borrow, deserialize_with = "present")]
+    arguments: Option<&'a RawValue>,
+}
+
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     input: D,
-) -> std::result::Result<Option<Value>, D::Error> {
-    Value::deserialize(input).map(Some)
+) -> std::result::Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
 }
 
 #[derive(Serialize)]
@@ -261,22 +271,18 @@ async fn handle_mcp(State(state): State<HttpState>, Json(req): Json<JsonRpcReque
             JsonRpcResponse::ok(req.id, json!({ "tools": tools }))
         }
         "tools/call" => {
-            let Some(name) = req.params.get("name").and_then(Value::as_str) else {
+            let Ok(params) = serde_json::from_str::<ToolCallParams>(req.params.get()) else {
                 return (
                     StatusCode::OK,
                     Json(JsonRpcResponse::err(req.id, -32602, "missing params.name")),
                 )
                     .into_response();
             };
-            let arguments = req
-                .params
-                .get("arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            let arguments_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".into());
-            match state.registry.lookup_handler(name) {
+            let name = params.name;
+            let arguments_json = params.arguments.map_or("{}", RawValue::get);
+            match state.registry.lookup_handler(&name) {
                 None => JsonRpcResponse::err(req.id, -32602, format!("unknown tool: {name}")),
-                Some(handler) => match handler.invoke(&arguments_json).await {
+                Some(handler) => match handler.invoke(arguments_json).await {
                     Ok(result) => JsonRpcResponse::ok(
                         req.id,
                         json!({
@@ -387,22 +393,6 @@ impl Component for McpServerComponent {
 /// 内置 Rust 工具示例组件：向 `cordis.mcp@1.0` 注册 `rust_sum` 工具，供演示与端到端验证使用。
 pub struct RustMathToolComponent;
 
-struct RustSumTool;
-
-#[cordis_sdk::interface]
-impl McpTool for RustSumTool {
-    async fn invoke(&self, arguments_json: &str) -> Result<ToolResult> {
-        let parsed: Value = serde_json::from_str(arguments_json)
-            .map_err(|e| Error::new(2, format!("无效参数 JSON：{e}")))?;
-        let a = parsed.get("a").and_then(Value::as_i64).unwrap_or(0);
-        let b = parsed.get("b").and_then(Value::as_i64).unwrap_or(0);
-        Ok(ToolResult {
-            content_json: json!({ "sum": a + b, "provider": "rust-native" }).to_string(),
-            is_error: false,
-        })
-    }
-}
-
 impl Component for RustMathToolComponent {
     const NAME: &'static str = "rust-math-tool";
     type Config = EmptyConfig;
@@ -422,8 +412,8 @@ impl Component for RustMathToolComponent {
                     input_schema_json: json!({
                         "type": "object",
                         "properties": {
-                            "a": { "type": "integer" },
-                            "b": { "type": "integer" }
+                            "a": { "type": "integer", "minimum": i64::MIN, "maximum": i64::MAX },
+                            "b": { "type": "integer", "minimum": i64::MIN, "maximum": i64::MAX }
                         },
                         "required": ["a", "b"]
                     })
@@ -451,6 +441,44 @@ cordis_sdk::export_plugin!(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn sum_preserves_integer_values_through_mcp_arguments() {
+        for (params, expected) in [
+            (
+                r#"{"name":"rust_sum","arguments":{"a":19.0,"b":2.3e1}}"#,
+                Some(42_i128),
+            ),
+            (
+                r#"{"name":"rust_sum","arguments":{"a":9007199254740993.0,"b":1}}"#,
+                Some(9007199254740994),
+            ),
+            (
+                r#"{"name":"rust_sum","arguments":{"a":-9223372036854775808,"b":-1}}"#,
+                Some(-9223372036854775809),
+            ),
+            (r#"{"name":"rust_sum","arguments":{"a":19}}"#, None),
+            (
+                r#"{"name":"rust_sum","arguments":{"a":19.000000000000000001,"b":23}}"#,
+                None,
+            ),
+        ] {
+            let call: ToolCallParams = serde_json::from_str(params).unwrap();
+            let result = RustSumTool.invoke(call.arguments.unwrap().get()).await;
+            match expected {
+                Some(sum) => {
+                    #[derive(Deserialize)]
+                    struct Output {
+                        sum: i128,
+                    }
+                    let output: Output =
+                        serde_json::from_str(&result.unwrap().content_json).unwrap();
+                    assert_eq!(output.sum, sum, "{params}");
+                }
+                None => assert_eq!(result.unwrap_err().code(), 2, "{params}"),
+            }
+        }
+    }
 
     #[test]
     fn json_rpc_response_serializes_cleanly() {

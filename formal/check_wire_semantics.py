@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -211,7 +212,7 @@ def python_probe(temp):
     environment = dict(os.environ, PYTHONPATH=str(ROOT / "sdks/python"))
     harness = temp / "python_request.py"
     harness.write_text(PYTHON_HARNESS)
-    actual = json.loads(run(["python3", harness], env=environment).stdout)
+    actual = json.loads(run([sys.executable, harness], env=environment).stdout)
     expected = [["return", 1, 0, 0, 0], ["cancel", 0, 1, 0, 0],
                 ["send_failure", 0, 1, 0, 1], ["late", 0, 1, 0, 0]]
     if actual != expected:
@@ -231,7 +232,7 @@ def python_probe(temp):
     injection = ast.unparse(request) + "\nConnection.request = request\n"
     negative = PYTHON_HARNESS.replace("async def scenario(kind):", injection + "\nasync def scenario(kind):")
     harness.write_text(negative)
-    mutant = json.loads(run(["python3", harness], env=environment).stdout)
+    mutant = json.loads(run([sys.executable, harness], env=environment).stdout)
     if mutant == expected or mutant[1][2] != 0:
         raise AssertionError("payload leak mutation survived")
     return {"cases": actual, "negative_control": "settled payload cleanup removal exposes leak"}

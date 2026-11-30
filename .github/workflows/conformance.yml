@@ -3,18 +3,16 @@ name: Component conformance
 on:
   pull_request:
     paths:
-      - 'crates/cordis/**'
-      - 'crates/cordis-testkit/**'
-      - 'crates/cordis-supervisor/**'
-      - 'crates/cordis-web-deployment/**'
-      - 'crates/cordis-host/**'
-      - 'crates/cordis-routing/**'
-      - 'crates/cordis-up/**'
-      - 'crates/cordis-runtime/**'
-      - 'sdks/typescript/**'
-      - 'sdks/python/**'
+      - 'crates/**'
+      - 'sdks/**'
+      - 'hosts/**'
+      - 'plugins/**'
+      - 'interfaces/**'
+      - 'scripts/**'
+      - 'tools/project_proof_scope.py'
       - 'tests/typescript-sdk/**'
       - 'tests/python-sdk/**'
+      - 'tests/runtime-replay/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -89,6 +87,8 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix sdks/typescript
           npm run build --workspace cordis-sdk --prefix sdks/typescript
+          npm ci --ignore-scripts --prefix tests/runtime-replay
+          npm test --prefix tests/runtime-replay
           node --test tests/typescript-sdk/terminal-ownership.mjs tests/typescript-sdk/queued-timeout.mjs tests/typescript-sdk/callback-admission.mjs tests/typescript-sdk/shared-budgets.mjs
           PYTHONPATH=sdks/python python3 -m unittest tests/python-sdk/test_budgets.py tests/python-sdk/test_callback_admission.py tests/python-sdk/test_cancellation.py -v
       - name: Check formatting and Clippy lints

@@ -12,9 +12,55 @@
  * the Rust-cordis core.
  */
 
+import {eventContext} from "./event-dispatch.mjs";
+
 export const kBridge = Symbol("cordis.compat.bridge");
 export const kScope = Symbol("cordis.compat.scope");
 export const kRoot = Symbol("cordis.compat.root");
+
+export async function reportAsyncError(ctx, source, error) {
+    console.error(`[cordis-compat-node] ${source}:`, error);
+    try {
+        await ctx.parallel("internal/error", error);
+    } catch (listenerError) {
+        console.error("[cordis-compat-node] internal/error:", listenerError);
+    }
+}
+
+function observeDetached(ctx, result, source) {
+    if (result && typeof result.then === "function") {
+        Promise.resolve(result).catch(error => source === "internal/error"
+            ? console.error("[cordis-compat-node] internal/error:", error)
+            : reportAsyncError(ctx, source, error));
+    }
+}
+
+function activate(ctx, apply) {
+    const scope = ctx[kScope];
+    try {
+        const result = apply();
+        if (result && typeof result.then === "function") {
+            const activation = Promise.resolve(result).catch(async error => {
+                try {
+                    await scope.disposeAsync();
+                } catch (cleanupError) {
+                    throw new AggregateError([error, cleanupError], "Plugin activation and cleanup failed");
+                }
+                throw error;
+            });
+            if (!ctx[kBridge]?.trackInitial?.(activation)) {
+                observeDetached(ctx, activation, scope.label);
+            }
+        }
+    } catch (error) {
+        try {
+            scope.dispose();
+        } catch (cleanupError) {
+            throw new AggregateError([error, cleanupError], "Plugin activation and cleanup failed");
+        }
+        throw error;
+    }
+}
 
 const RESERVED_KEYS = new Set([
     "root",
@@ -78,7 +124,7 @@ class EffectScope {
     add(cleanup) {
         if (typeof cleanup !== "function") return () => {};
         if (this.disposed) {
-            cleanup();
+            observeDetached(this.ctx, cleanup(), this.label);
             return () => {};
         }
         this.disposables.push(cleanup);
@@ -117,7 +163,7 @@ class EffectScope {
         const errors = [];
         for (const cleanup of this.takeCleanups(false)) {
             try {
-                cleanup();
+                observeDetached(this.ctx, cleanup(), this.label);
             } catch (error) {
                 errors.push(error);
             }
@@ -135,7 +181,7 @@ class RegistryStore {
     constructor() {
         /** @type {Map<string, Map<string, Array<{ token: symbol, value: any }>>>} realm -> (serviceName -> live stack) */
         this.realms = new Map();
-        /** @type {Map<string, Set<Function>>} eventName -> listeners */
+        /** @type {Map<string | symbol, Array<{ listener: Function | null }>>} */
         this.listeners = new Map();
         /** @type {Set<() => void>} */
         this.serviceWatchers = new Set();
@@ -208,8 +254,9 @@ class RegistryStore {
 
 }
 
-export class Context {
+export class Context extends eventContext(observeDetached, kBridge) {
     constructor(config = {}, options = {}) {
+        super();
         const isRoot = !options.parent;
         this._store = isRoot ? new RegistryStore() : options.parent._store;
         this.root = isRoot ? null : options.parent.root;
@@ -342,9 +389,12 @@ export class Context {
         try {
             const result = callback(this._proxy);
             if (result && typeof result.then === "function") {
-                Promise.resolve(result).then(install);
+                Promise.resolve(result).then(install).catch(error => {
+                    remove();
+                    return reportAsyncError(this, this[kScope].label, error);
+                });
             } else {
-                install(result);
+                observeDetached(this, install(result), this[kScope].label);
             }
         } catch (error) {
             remove();
@@ -368,18 +418,13 @@ export class Context {
         if (childScope.disposed) return childScope;
         const childCtx = this._derive({ config, scope: childScope });
 
+        childScope.ctx = childCtx;
         const applyFn = (targetCtx) => {
             if (typeof plugin === "function") {
                 if (plugin.prototype instanceof Service) {
                     const instance = new plugin(targetCtx, config);
                     targetCtx.provide(instance.name, instance, instance._immediate);
-                    if (typeof instance.start === "function") {
-                        const started = instance.start();
-                        if (started && typeof started.then === "function") {
-                            started.catch((err) => targetCtx.emit("internal/error", err));
-                        }
-                    }
-                    return;
+                    return instance.start?.();
                 }
                 return plugin(targetCtx, config);
             }
@@ -390,11 +435,7 @@ export class Context {
         };
 
         const injectSpec = plugin?.inject ?? plugin?.using;
-        if (injectSpec) {
-            childCtx.inject(injectSpec, (readyCtx) => applyFn(readyCtx));
-        } else {
-            applyFn(childCtx);
-        }
+        activate(childCtx, () => injectSpec ? childCtx.inject(injectSpec, applyFn) : applyFn(childCtx));
         return childScope;
     }
 
@@ -425,89 +466,38 @@ export class Context {
             boundValues = current;
             activeScope = new EffectScope(this, outerScope, `inject-active(${required.join(",")})`);
             const activeCtx = this._derive({ scope: activeScope });
-            if (typeof callback === "function") {
-                callback(activeCtx);
-            } else if (callback && typeof callback.apply === "function") {
-                callback.apply(activeCtx, this.config);
-            }
+            activeScope.ctx = activeCtx;
+            activate(activeCtx, () => typeof callback === "function"
+                ? callback(activeCtx)
+                : callback?.apply?.(activeCtx, this.config));
         };
 
-        this._store.serviceWatchers.add(reconcile);
+        // 服务变化后，激活错误归订阅者；提供方和其他订阅者继续工作。
+        const watch = () => {
+            try {
+                reconcile();
+            } catch (error) {
+                void reportAsyncError(this, outerScope.label, error);
+            }
+        };
+        this._store.serviceWatchers.add(watch);
         outerScope.add(() => {
-            this._store.serviceWatchers.delete(reconcile);
+            this._store.serviceWatchers.delete(watch);
             if (activeScope) {
                 const prev = activeScope;
                 activeScope = null;
                 prev.dispose();
             }
         });
-        reconcile();
+        try {
+            reconcile();
+        } catch (error) {
+            outerScope.dispose();
+            throw error;
+        }
         return outerScope;
     }
 
-    on(event, listener) {
-        return this.effect(() => {
-            const listeners = this._store.listeners;
-            let bucket = listeners.get(event);
-            if (!bucket) {
-                bucket = new Set();
-                listeners.set(event, bucket);
-            }
-            function registered(...args) {
-                return listener.apply(this, args);
-            }
-            bucket.add(registered);
-            return () => {
-                bucket.delete(registered);
-                if (bucket.size === 0) listeners.delete(event);
-            };
-        });
-    }
-
-    once(event, listener) {
-        const dispose = this.on(event, (...args) => {
-            dispose();
-            return listener(...args);
-        });
-        return dispose;
-    }
-
-    emit(event, ...args) {
-        const bucket = this._store.listeners.get(event);
-        if (bucket) {
-            for (const listener of [...bucket]) {
-                listener.apply(this._proxy, args);
-            }
-        }
-        const bridge = this[kBridge];
-        if (bridge && typeof bridge.onEmit === "function") {
-            bridge.onEmit(event, args);
-        }
-    }
-
-    async parallel(event, ...args) {
-        const bucket = this._store.listeners.get(event);
-        if (!bucket) return;
-        await Promise.all([...bucket].map((listener) => listener.apply(this._proxy, args)));
-    }
-
-    /**
-     * Synchronous or async waterfall middleware chain with `next()` continuation
-     * (authentic upstream JS Cordis intra-host semantics).
-     */
-    waterfall(event, ...args) {
-        const bucket = this._store.listeners.get(event);
-        const list = bucket ? [...bucket] : [];
-        let index = 0;
-        const dispatch = (...currentArgs) => {
-            if (index >= list.length) {
-                return currentArgs[0];
-            }
-            const listener = list[index++];
-            return listener.apply(this._proxy, [...currentArgs, dispatch]);
-        };
-        return dispatch(...args);
-    }
 
     isolate(name, label = Symbol(`realm:${name}`)) {
         const next = new Map(this._isolations);

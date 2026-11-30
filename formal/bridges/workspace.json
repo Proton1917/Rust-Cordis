@@ -1,0 +1,13 @@
+{
+  "domain": "workspace-local-production-dependencies",
+  "module": "WorkspaceGraph",
+  "production_paths": ["Cargo.toml", "Cargo.lock"],
+  "entrypoints": ["cargo metadata --locked --no-deps"],
+  "theorems": ["Cordis.WorkspaceGraph.internal_paths_stay_inside", "Cordis.WorkspaceGraph.crossing_rejects"],
+  "assumptions": [
+    "Cargo metadata supplies all workspace members and their declared local normal and build dependencies, including optional and platform-specific declarations. Dev dependencies are outside the production graph.",
+    "Framework crates reside under crates/. Publishability is read from Cargo metadata. cordis-testkit is the workspace test support library. External crates, runtime-loaded components and non-Rust module systems have separate contracts."
+  ],
+  "evidence_level": "kernel-checked-concrete-workspace-graph-and-arbitrary-paths",
+  "evidence_commands": [{"argv": ["python3", "tools/verify_semantics.py"]}]
+}

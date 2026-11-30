@@ -123,4 +123,25 @@ theorem complete_rollback (s : State α) (hr : s.running = false) (hc : s.cleani
   rw [claimed_steps_are_lifo s hr hc, drain_preserves_order]
   rfl
 
+/-- 异步初始化在结算时产生的动作，以及随后释放作用域时领取的清理。 -/
+def observeSettlement (cancelFirst : Bool) (result : Except α α) : List α × List α :=
+  let initial : State α := {}
+  let s := if cancelFirst then (step cleanup initial .dispose).1 else initial
+  let (finished, actions) := match result with
+    | .error reason =>
+      let (next, released) := step cleanup s (.finish true)
+      (next, reason :: released)
+    | .ok operation =>
+      step cleanup (step cleanup s (.defer operation)).1 (.finish false)
+  (actions, (step cleanup finished .dispose).2)
+
+theorem rejection_reports_once (cancelFirst : Bool) (reason : α) :
+    observeSettlement cancelFirst (.error reason) = ([reason], []) := by
+  cases cancelFirst <;> rfl
+
+theorem successful_cleanup_has_one_owner (cancelFirst : Bool) (operation : α) :
+    observeSettlement cancelFirst (.ok operation) =
+      (if cancelFirst then ([operation], []) else ([], [operation])) := by
+  cases cancelFirst <;> rfl
+
 end Cordis.Effects

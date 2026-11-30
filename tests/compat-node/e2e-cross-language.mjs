@@ -130,6 +130,12 @@ export default class BaseService extends Service {
     constructor(ctx) {
         super(ctx, "base", true);
     }
+    async start() {
+        if (this.config.fail_start) {
+            await new Promise(resolve => setImmediate(resolve));
+            throw new Error("base startup rejected");
+        }
+    }
     token() {
         return "base-ok";
     }
@@ -249,6 +255,11 @@ export default class GreeterService extends Service {
             const attempt = ctx.plugin(child => child.provide("undeclared", provider("rejected")));
             try { return await failure; }
             finally { await attempt.disposeAsync(); }
+        },
+        async rejectedEffect() {
+            const failure = new Promise(resolve => ctx.once("internal/error", error => resolve(error.message)));
+            ctx.effect(async () => { throw new Error("child effect rejected"); });
+            return await failure;
         },
     });
 }
@@ -457,6 +468,10 @@ async def run_driver(ctx):
         probes2 = await wait_probe_count(2)
         result["c2_read_after_kv_swap"] = probes2[1]["data"]
 
+        config_ticket = await manage.invoke("cordis.manage@2.0", "configure", ["js-base", {"fail_start": True}])
+        result["rejected_start"] = await wait_ticket(manage, config_ticket["id"])
+        await wait_instance_state(rt, "js-base", "active")
+
         # C1 Step 3: Remove js-base -> verify js-mid & js-greeter unwind LIFO and become pending!
         rm_ticket = await manage.invoke("cordis.manage@2.0", "remove", ["js-base"])
         rm_outcome = await wait_ticket(manage, rm_ticket["id"])
@@ -482,6 +497,7 @@ async def run_driver(ctx):
                 raise RuntimeError("Python 未收到重入登记的 child-C")
             drop_res = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "drop_child", [])
             export_error = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "rejected_export", [])
+            effect_error = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "rejected_effect", [])
             parent_status = await parent_ctrl.invoke("compat.parent-ctrl@1.0", "status", [])
         finally:
             parent_ctrl.close()
@@ -490,6 +506,7 @@ async def run_driver(ctx):
             "drop_result": drop_res,
             "local_rebind": rebound,
             "export_error": export_error,
+            "effect_error": effect_error,
             "parent_status": parent_status,
             "js_parent_state": next(i["state"] for i in snap_child_withdrawn["instances"] if i["name"] == "js-parent"),
             "py_child_consumer_state": next(i["state"] for i in snap_child_withdrawn["instances"] if i["name"] == "py-child-consumer"),
@@ -571,7 +588,7 @@ component = "py-probe"
 [instance.driver]
 plugin = "py-bridge"
 component = "driver"
-grants = { "cordis.manage@2" = ["install", "replace", "remove"] }
+grants = { "cordis.manage@2" = ["install", "replace", "remove", "configure"] }
 `,
     );
 
@@ -607,6 +624,9 @@ grants = { "cordis.manage@2" = ["install", "replace", "remove"] }
         assert.notDeepEqual(report.c2_greeter_bindings[0], report.c2_greeter_bindings[1]);
         assert.equal(report.c2_read_after_kv_swap.epoch, 2);
         assert.equal(report.c2_read_after_kv_swap.value, "from-js:cordis");
+        assert.ok(["rejected", "restored"].includes(report.rejected_start.state),
+            JSON.stringify(report.rejected_start));
+        assert.match(report.rejected_start.error, /base startup rejected/);
 
         // Verify C1: Removing js-base causes js-mid & js-greeter to enter pending and unwind LIFO effects
         assert.equal(report.c1_remove_base.state, "succeeded");
@@ -628,6 +648,7 @@ grants = { "cordis.manage@2" = ["install", "replace", "remove"] }
         assert.equal(report.c2_child_withdraw.js_parent_state, "active");
         assert.equal(report.c2_child_withdraw.py_child_consumer_state, "pending");
         assert.match(report.c2_child_withdraw.export_error, /提供接口需要在组件描述符中声明/);
+        assert.equal(report.c2_child_withdraw.effect_error, "child effect rejected");
         const observed = report.c2_child_withdraw.consumer_log;
         assert.equal(observed[0], "active:child-B");
         assert.ok(observed.includes("active:child-C"));
@@ -638,6 +659,7 @@ grants = { "cordis.manage@2" = ["install", "replace", "remove"] }
             c1_initial_states: report.c1_initial_states,
             c2_three_way_greet: report.c2_three_way_greet,
             c2_read_after_kv_swap: report.c2_read_after_kv_swap,
+            rejected_start: report.rejected_start,
             c1_states_after_remove: report.c1_states_after_remove,
             c2_child_withdraw: report.c2_child_withdraw,
             lifo_trace: lifoLines,

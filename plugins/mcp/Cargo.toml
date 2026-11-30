@@ -14,7 +14,8 @@ crate-type = ["cdylib", "rlib"]
 cordis-sdk.workspace = true
 mcp-api.workspace = true
 serde.workspace = true
-serde_json = "=1.0.154"
+serde_json = { version = "=1.0.154", features = ["raw_value"] }
+bigdecimal = "=0.4.11"
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
 tokio = { workspace = true, features = ["net"] }
 

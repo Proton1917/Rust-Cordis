@@ -20,6 +20,8 @@ import tempfile
 import time
 import tomllib
 
+from project_proof_scope import graph_certificate, project_inventory, workspace
+
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 GENERATED = ROOT / "crates/cordis/src/lifecycle_generated.rs"
@@ -55,17 +57,21 @@ PROOFS = {
     "RevertibleEffects.lean": "Cordis.RevertibleEffects",
     "ReactiveCoeffects.lean": "Cordis.ReactiveCoeffects",
     "PluginPrinciple.lean": "Cordis.PluginPrinciple",
+    "CompatDispatch.lean": "Cordis.CompatDispatch",
+    "McpInteger.lean": "Cordis.McpInteger",
+    "WorkspaceGraph.lean": "Cordis.WorkspaceGraph",
 }
 PROGRAMS = {"Generate.lean", "Audit.lean", "KernelVectors.lean", "ProtocolProbe.lean",
             "UpstreamVectors.lean", "BindingGraphVectors.lean", "NativeVectors.lean",
-            "StorageVectors.lean", "ArchitectureVectors.lean", "PluginSourceVectors.lean"}
+            "StorageVectors.lean", "ArchitectureVectors.lean", "PluginSourceVectors.lean",
+            "CompatEffectVectors.lean", "CompatEventVectors.lean", "GenerateHostContracts.lean"}
 ARITIES = {"idle": 3, "target": 2, "refresh": 7, "finish": 5, "settled": 4, "current": 2, "current_epoch": 3, "cleanup": 2}
 ALLOWED_AXIOMS = {"propext", "Quot.sound", "Classical.choice"}
 
 
 def run(command: list[str], *, cwd: Path = FORMAL, success: bool = True,
-        input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=180, input=input_text)
+        input_text: str | None = None, timeout: int = 180) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=timeout, input=input_text)
     if success and result.returncode:
         raise RuntimeError(f"command failed: {' '.join(command)}\n{result.stdout}{result.stderr}")
     return result
@@ -243,7 +249,15 @@ def probe(rustc: str, root: Path, output: Path) -> str:
     return run([str(output)]).stdout
 
 
-def source_paths() -> list[Path]:
+def check_compat_trace(lake: str, node: str, vectors: str, probe_file: str) -> int:
+    expected = run([lake, "env", "lean", "--run", vectors]).stdout.splitlines()
+    observed = run([node, "--unhandled-rejections=strict", probe_file]).stdout.splitlines()
+    if observed != expected or len(expected) != 4:
+        raise RuntimeError(f"{probe_file} differs from {vectors}: expected {expected}, observed {observed}")
+    return len(observed)
+
+
+def source_paths(graph: dict) -> list[Path]:
     formal_inputs = [path for path in FORMAL.rglob("*") if path.is_file()
                      and not any(part in {".lake", "__pycache__"} for part in path.relative_to(FORMAL).parts)
                      and path.suffix not in {".olean", ".ilean", ".pyc"}]
@@ -255,6 +269,7 @@ def source_paths() -> list[Path]:
     sdk_inputs = list((ROOT / "sdks/python/cordis_sdk").rglob("*.py"))
     sdk_inputs += list((ROOT / "sdks/typescript/cordis-sdk/src").rglob("*.ts"))
     return sorted(set(formal_inputs + runtime_inputs + sdk_inputs +
+                      [ROOT / row["manifest"] for row in graph["members"]] +
                       [ROOT / filename for row in contracts for filename in row["production_paths"]] + [
         GENERATED, ROOT / "Cargo.toml", ROOT / "Cargo.lock",
         ROOT / "rust-toolchain.toml", ROOT / "crates/cordis/src/lifecycle.rs",
@@ -265,13 +280,38 @@ def source_paths() -> list[Path]:
         ROOT / "tools/protocol_storage_probe.py", ROOT / "tools/sdk_terminal_probe.py",
         ROOT / "tools/execution_semantics_probe.py", ROOT / "tools/storage_program_probe.py",
         ROOT / "tools/architecture_probe.py",
-        ROOT / "tools/plugin_principle_probe.py",
+        ROOT / "tools/plugin_principle_probe.py", ROOT / "tools/project_proof_scope.py",
         ROOT / "crates/cordis/tests/plugin_principle.rs",
         ROOT / "docs/context-paradigm.md",
         ROOT / "sdks/python/requirements.txt", ROOT / "sdks/typescript/package-lock.json",
         ROOT / "tools/tests/test_verify_semantics.py",
         ROOT / ".github/workflows/conformance.yml",
     ]))
+
+
+def host_outputs(lake: str, rustfmt: str) -> dict[Path, str]:
+    command = [lake, "env", "lean", "--run", "GenerateHostContracts.lean"]
+    events = run(command + ["events"]).stdout
+    rust = run([rustfmt, "--edition=2024", "--emit=stdout"], input_text=run(command + ["sum"]).stdout).stdout
+    cases = json.loads(run(command + ["sum-cases"]).stdout)
+    return {
+        ROOT / "hosts/cordis-compat-node/src/event-dispatch.mjs": events,
+        ROOT / "plugins/mcp/src/sum.rs": rust,
+        ROOT / "plugins/mcp/tests/sum-cases.json": json.dumps(cases, ensure_ascii=False, indent=2) + "\n",
+    }
+
+
+def check_sum_endpoint(cases_text: str) -> list[dict]:
+    cases = json.loads(cases_text)
+    expected = [{"id": row["id"], "sum": row["sum"]} for row in cases]
+    test = "mcp_exposes_rust_and_python_tools_and_hot_swaps_without_client_restart"
+    execution = run(["cargo", "test", "--locked", "-p", "cordis-mcp", "--test", "mcp_e2e",
+                     "--", "--exact", test, "--nocapture"], cwd=ROOT, timeout=600)
+    records = [json.loads(line.split("\t", 1)[1]) for line in execution.stdout.splitlines()
+               if line.startswith("CORDIS_MCP_SUM\t")]
+    if not expected or records != [expected] or f"test {test} ... ok" not in execution.stdout:
+        raise RuntimeError(f"MCP public endpoint differs from Lean: expected {expected}, observed {records}")
+    return records[0]
 
 
 def snapshot(paths: list[Path]) -> dict[str, str]:
@@ -347,7 +387,8 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
             raise RuntimeError(f"source bridge references unknown theorems: {set(row['theorems']) - set(names)}")
     evidence["completed_stages"].append("coverage_inventory")
     evidence["current_stage"] = "proof_build"
-    tracked = source_paths()
+    graph = workspace(ROOT)
+    tracked = source_paths(graph)
     before = snapshot(tracked)
     evidence["source_before_sha256"] = dict(before)
     # A fresh proof build prevents stale .olean files from serving as evidence.
@@ -373,6 +414,13 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
                 raise RuntimeError(f"source bridge theorem belongs to a different module: {wrong}")
         evidence["completed_stages"].append("axiom_audit")
 
+        evidence["current_stage"] = "workspace_graph"
+        certificate = temp / "WorkspaceCertificate.lean"
+        graph_certificate(graph, certificate)
+        run([lake, "env", "lean", "--trust=0", str(certificate)])
+        graph["checked_lean"] = certificate.read_text()
+        evidence["completed_stages"].append("workspace_graph")
+
         evidence["current_stage"] = "generation"
         generated = run([lake, "env", "lean", "--run", "Generate.lean", "rust"]).stdout
         generated = run([rustfmt, "--edition=2024", "--emit=stdout"], input_text=generated).stdout
@@ -381,6 +429,13 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
             before[str(GENERATED.relative_to(ROOT))] = hashlib.sha256(generated.encode()).hexdigest()
         elif GENERATED.read_text() != generated:
             raise RuntimeError("production lifecycle_generated.rs differs from the proven decision program")
+        outputs = host_outputs(lake, rustfmt)
+        for path, content in outputs.items():
+            if args.write_generated:
+                path.write_text(content)
+                before[str(path.relative_to(ROOT))] = hashlib.sha256(content.encode()).hexdigest()
+            elif path.read_bytes() != content.encode():
+                raise RuntimeError(f"{path.relative_to(ROOT)} differs from GenerateHostContracts.lean")
         evidence["completed_stages"].append("generation")
         evidence["current_stage"] = "compiled_bridge"
         expected = parse_vectors(run([lake, "env", "lean", "--run", "Generate.lean", "vectors"]).stdout)
@@ -389,6 +444,16 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
             mismatches = [key for key in expected if expected[key] != observed[key]]
             raise RuntimeError(f"compiled production decisions disagree: {mismatches}")
         evidence["completed_stages"].append("compiled_bridge")
+
+        evidence["current_stage"] = "compat_effect_settlement"
+        compat_effect_cases = check_compat_trace(lake, args.node, "CompatEffectVectors.lean", "compat_effect_probe.mjs")
+        evidence["completed_stages"].append("compat_effect_settlement")
+        evidence["current_stage"] = "compat_event_dispatch"
+        compat_event_cases = check_compat_trace(lake, args.node, "CompatEventVectors.lean", "compat_event_probe.mjs")
+        evidence["completed_stages"].append("compat_event_dispatch")
+        evidence["current_stage"] = "mcp_integer_endpoint"
+        sum_observed = check_sum_endpoint(outputs[ROOT / "plugins/mcp/tests/sum-cases.json"])
+        evidence["completed_stages"].append("mcp_integer_endpoint")
 
         evidence["current_stage"] = "negative_controls"
         # An intentionally false theorem must be rejected by the proof checker.
@@ -442,11 +507,14 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
 
     evidence["current_stage"] = "source_stability"
     check_module_inventory()
-    observed_sources = snapshot(source_paths())
+    observed_sources = snapshot(source_paths(workspace(ROOT)))
     evidence["source_after_sha256"] = observed_sources
     require_same_source(before, observed_sources)
     evidence["completed_stages"].append("source_stability")
     observation_cases = {
+        "compat_effect_settlement": compat_effect_cases,
+        "compat_event_dispatch": compat_event_cases,
+        "mcp_integer_endpoint": len(sum_observed),
         "lifecycle_decisions": len(expected),
         "kernel_boundaries": bridges["kernel_refinement"]["compiled_input_cases"],
         "protocol_budget": bridges["protocol_storage"]["compiled_input_cases"],
@@ -473,9 +541,14 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
         "imported_module_trust_level": 0,
         "compiled_input_cases": len(expected),
         "source_observation_cases": observation_cases,
+        "mcp_http_observations": sum_observed,
+        "host_generated_files": [str(path.relative_to(ROOT)) for path in outputs],
         "total_source_observations": sum(observation_cases.values()),
         "source_bridges": bridges,
         "bridge_contracts": contracts,
+        "workspace_dependency_certificate": graph,
+        "project_scope": project_inventory(
+            ROOT, contracts, {str(path.relative_to(ROOT)) for path in [GENERATED, *outputs]}),
         "negative_controls": {"false_theorem": "rejected", "unsafe_proof_dependency": "rejected", "mutated_rust_branch": "rejected"},
         "source_sha256": observed_sources,
         "generated_write_requested": args.write_generated,
