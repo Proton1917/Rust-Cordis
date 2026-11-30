@@ -3,7 +3,7 @@
 ===/<repository>/===
 .gitattributes[FC3T]: F:统一 Git 检出的文本行尾为 LF | R:- | A:* text=auto eol=lf | S:-
 .gitignore[FV3T]: F:排除上游参考检出、构建产物、本地测试报告和语言依赖目录 | R:- | A:- | S:-
-AGENTS.md[SC5S]: F:介绍项目文档入口，规定 AOCI 索引初始化、读取验证与维护流程 | R:code:docs/PROGRESS.md,code:docs/00-strategy.md,code:docs/guide.md | A:- | S:-
+AGENTS.md[SC5S]: F:规定项目的系统验证交付方式、文档入口，以及 AOCI 读取、验证与维护流程 | R:code:docs/system-verification.md,code:docs/PROGRESS.md,code:docs/00-strategy.md,code:docs/guide.md | A:- | S:整体审计从当前修订的开放义务选择工作，交付区分具体故障、已满足性质和余留边界
 CLAUDE.md[SC2T]: F:为 Claude Code 引入本仓库的代理规则 | R:code:AGENTS.md | A:@AGENTS.md | S:-
 Cargo.toml[FV7S]: F:登记 Rust 工作区（含公共生态接口与参考插件）、公开 SDK 版本依赖、仓库元数据与跨平台依赖 | R:code:crates/cordis-runtime/Cargo.toml,code:crates/cordis-sdk/Cargo.toml | A:resolver=3,edition=2024,rust-version=1.96 | S:工作区默认 publish=false，多语言基准与部分夹具使用独立工作区
 LICENSE[SZ2T]: F:保存 MIT 许可及项目和上游 Cordis 的版权声明 | R:- | A:- | S:-
@@ -973,7 +973,7 @@ summary.json[TQ5T]: F:汇总 Rust 用例、跨语言契约、静态检查及验�
 
 ===/<repository>/.github/workflows/===
 ci-cross-platform.yml[TQ6S]: F:在三平台构建、运行工作区与多语言回归，并从安装后的发行包读取 HTTP 首页 | R:code:tools/release.py,code:tools/release/smoke.py,code:scripts/install.sh,code:scripts/install.ps1 | A:verify | S:各平台上传本作业实际安装及启动过的归档，脚手架另用同一次安装的开发工具执行
-conformance.yml[TQ6S]: F:执行 Lean 源码对应、上游行为和平台回归，将同一候选的两份证据合并为系统义务报告 | R:code:tools/system_obligations.py,code:tools/verify_semantics.py,code:tools/conformance_run.py | A:conformance,macos | S:Linux 使用固定上游修订并上传三个报告。义务清单一致的工作流可成功，同时报告仍有待验证的系统行为
+conformance.yml[TQ6S]: F:对框架、示例、发布输入与验证规则的变更执行一致性验证，并合并受检修订的系统义务报告 | R:code:tools/system_obligations.py,code:tools/verify_semantics.py,code:tools/conformance_run.py | A:conformance,macos | S:Linux 使用固定上游修订并上传证明、行为和义务报告。CI 的清单一致性与报告中的系统完成结论分别判定
 release.yml[OV6S]: F:响应标签与手动触发构建三端发行包、校验公开 SDK 打包并聚合 SHA256SUMS 发布 GitHub Release | R:code:tools/release.py,code:Cargo.toml | A:build,verify-sdks,publish | S:采用静态 bash 默认 shell，公开 Rust SDK 单次多包干跑打包，仅标签推送创建正式 Release
 runtime-ownership.yml[TQ6T]: F:执行运行时库测试及真实进程的离线所有权回归并发布日志 | R:code:tools/conformance_run.py,code:crates/cordis-runtime/src/runtime.rs | A:ownership | S:检查五项具名离线用例均实际通过，空库测试清单视为证据失败
 
