@@ -49,6 +49,10 @@ jobs:
         run: |
           rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
           rustup toolchain install 1.85.0 --profile minimal
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -132,6 +136,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Install pinned Rust
         run: rustup toolchain install 1.96.0 --profile minimal --component clippy
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Verify macOS-specific runtime compatibility and desktop plugin build
         run: |
           cargo test --locked -p cordis-runtime --test watch_compat

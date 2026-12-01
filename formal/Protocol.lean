@@ -1,7 +1,7 @@
 import Std
 
 /-!
-UP/1 lock-linearized operations, extracted from `cordis-up/src/rpc.rs` and
+UP/1 lock-linearized operations of `cordis-up/src/rpc.rs` and
 `rpc/buffer.rs`. An event is one completed critical section, not an arbitrary
 Rust instruction. The first-write token is the right to invoke the optional
 commit hook; invoking that hook happens after the lock is released.

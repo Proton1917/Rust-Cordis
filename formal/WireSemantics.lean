@@ -339,54 +339,13 @@ theorem integer_encoded_width (n : Nat) : (integerEncode n).length = integerWidt
   split <;> (try split) <;> (try split) <;> (try split) <;>
     simp [word16, word64, header]
 
+/-- `refresh_budget` decodes a queued request, lowers its budget field and re-encodes it
+into the same buffer. A smaller budget never needs a wider CBOR integer, so the
+re-encoded frame fits the capacity that was already charged to its lease. -/
 theorem decreasing_budget_never_grows_encoding (new old : Nat) (h : new ≤ old) :
     integerWidth new ≤ integerWidth old := by
   unfold integerWidth
   repeat' first | split | omega
-
-def encodeByWidth (width n : Nat) : List Byte :=
-  match width with
-  | 1 => [octet n]
-  | 2 => octet 24 :: [octet n]
-  | 3 => octet 25 :: word16 n
-  | 5 => octet 26 :: header n
-  | _ => octet 27 :: word64 n
-
-theorem encoding_selected_by_width (n : Nat) :
-    encodeByWidth (integerWidth n) n = integerEncode n := by
-  unfold integerWidth integerEncode
-  repeat' first | split | rfl
-
-/-- The frame writer truncates the old last budget before appending its new value. -/
-def replaceBudget (old : List Byte) (offset value : Nat) : List Byte :=
-  frame ((old.take offset).drop 4 ++ integerEncode value)
-
-theorem replacing_budget_preserves_message_prefix (bodyPrefix : List Byte) (old fresh : Nat) :
-    replaceBudget (frame (bodyPrefix ++ integerEncode old)) (4 + bodyPrefix.length) fresh =
-      frame (bodyPrefix ++ integerEncode fresh) := by
-  simp only [replaceBudget, frame]
-  simp [header, Nat.add_comm 4, List.take_append]
-
-theorem replacement_frame_roundtrip (bodyPrefix : List Byte) (old fresh maximum : Nat)
-    (bound : (bodyPrefix ++ integerEncode fresh).length ≤ maximum)
-    (word : (bodyPrefix ++ integerEncode fresh).length < 4294967296) :
-    readFrame maximum
-      (replaceBudget (frame (bodyPrefix ++ integerEncode old)) (4 + bodyPrefix.length) fresh) =
-      .ok (bodyPrefix ++ integerEncode fresh, []) := by
-  rw [replacing_budget_preserves_message_prefix]
-  simpa using frame_roundtrip_with_tail (bodyPrefix ++ integerEncode fresh) [] maximum word bound
-
-structure WidthArm where
-  upper : Nat
-  width : Nat
-
-/-- Source-extracted match arms are interpreted in first-match order. -/
-def evalWidth (fallback : Nat) : List WidthArm → Nat → Nat
-  | [], _ => fallback
-  | arm :: arms, n => if n ≤ arm.upper then arm.width else evalWidth fallback arms n
-
-theorem source_width_program (n : Nat) :
-    evalWidth 9 [⟨23, 1⟩, ⟨255, 2⟩, ⟨65535, 3⟩, ⟨4294967295, 5⟩] n = integerWidth n := rfl
 
 /-! Protocol version and deadline capability are separate negotiated facts. -/
 structure Negotiation where

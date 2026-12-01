@@ -1,12 +1,12 @@
 import StorageProgram
 
 /-!
-Ordered control-flow certificate for the supported storage-method subset.
-The source extractor emits the template and Lean checks it against this code.
-`Execution` independently checks each I/O constructor against `nextIo`; loops
-range over arbitrary lists, including deletions. Rust parsing, primitive I/O
-and expression bindings remain explicit extractor/OS contracts, separately
-checked by compiling and executing unchanged production Rust bodies.
+Ordered control-flow template of the deployment transaction in
+`cordis-runtime/src/storage.rs` (backup, publication, decision marker, recovery).
+`canonical` is a hand-written description of that method, kept in step with the
+code by review; theorems hypothesise `code = canonical`. `Execution` checks each
+I/O constructor against `nextIo`; loops range over arbitrary lists, including
+deletions. Primitive I/O and file-system ordering remain OS contracts.
 -/
 namespace Cordis.StorageControlFlow
 open StorageProgram Persistence

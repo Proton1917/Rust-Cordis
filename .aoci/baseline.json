@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-12-01T06:27:16Z",
+  "updated_at": "2026-12-01T06:53:23Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -11,15 +11,15 @@
     },
     ".github/workflows/ci-cross-platform.yml": {
       "role": "index",
-      "sha256": "9ca4e804ce9a28892a62b95fc3c8937a6d6577b158336d200e8da9016fc1963a",
-      "size": 5184,
-      "normalized_sha256": "9ca4e804ce9a28892a62b95fc3c8937a6d6577b158336d200e8da9016fc1963a"
+      "sha256": "d3ffc7b62a8984215d82ae92e546289fda1caa131e67620ea6cbb524405f97a2",
+      "size": 5379,
+      "normalized_sha256": "d3ffc7b62a8984215d82ae92e546289fda1caa131e67620ea6cbb524405f97a2"
     },
     ".github/workflows/conformance.yml": {
       "role": "index",
-      "sha256": "6bec01768d6967708c961043cba74f1f68ce5403eaf29a51ae2b54d952add2e1",
-      "size": 7579,
-      "normalized_sha256": "6bec01768d6967708c961043cba74f1f68ce5403eaf29a51ae2b54d952add2e1"
+      "sha256": "78eb9516820aeef3adfec456b9917da350ad7b522940b566369a3c9053d1dd6e",
+      "size": 7969,
+      "normalized_sha256": "78eb9516820aeef3adfec456b9917da350ad7b522940b566369a3c9053d1dd6e"
     },
     ".github/workflows/release.yml": {
       "role": "index",
@@ -29,9 +29,9 @@
     },
     ".github/workflows/runtime-ownership.yml": {
       "role": "index",
-      "sha256": "2b54f0aa45b73740401cd6be0eda91943964fc8479fd62283d4cb9cf82b964dd",
-      "size": 3330,
-      "normalized_sha256": "2b54f0aa45b73740401cd6be0eda91943964fc8479fd62283d4cb9cf82b964dd"
+      "sha256": "b834c14a328da12d658c81b8ac25ff0da1649b94aef660d151c47e57878c4f9a",
+      "size": 3525,
+      "normalized_sha256": "b834c14a328da12d658c81b8ac25ff0da1649b94aef660d151c47e57878c4f9a"
     },
     ".gitignore": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "44da42b8c1c65c2be31ca97bd1e7b06aeb9a2fe9b64755b7e732a9b909e407f5",
-      "size": 197943,
-      "normalized_sha256": "44da42b8c1c65c2be31ca97bd1e7b06aeb9a2fe9b64755b7e732a9b909e407f5"
+      "sha256": "be00275aa422c70a2a7dfe375cc65c42adc98ef7cab80b76a9fc50ae99a704ed",
+      "size": 198039,
+      "normalized_sha256": "be00275aa422c70a2a7dfe375cc65c42adc98ef7cab80b76a9fc50ae99a704ed"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -4033,9 +4033,9 @@
     },
     "formal/Protocol.lean": {
       "role": "index",
-      "sha256": "d755a7864bbfc78cdd6fcdc12bbe65796b8708c11c242800ce4f931f755f8771",
-      "size": 17681,
-      "normalized_sha256": "d755a7864bbfc78cdd6fcdc12bbe65796b8708c11c242800ce4f931f755f8771"
+      "sha256": "850cbcb4dae42124a5816cddc656e82ff123eb481dfff55604ed12b238f2c73b",
+      "size": 17668,
+      "normalized_sha256": "850cbcb4dae42124a5816cddc656e82ff123eb481dfff55604ed12b238f2c73b"
     },
     "formal/ProtocolProbe.lean": {
       "role": "index",
@@ -4081,9 +4081,9 @@
     },
     "formal/StorageControlFlow.lean": {
       "role": "index",
-      "sha256": "48380beb6b668931b92cd6e919730ca9a9cd71523d26efd269a394525a0013cc",
-      "size": 18051,
-      "normalized_sha256": "48380beb6b668931b92cd6e919730ca9a9cd71523d26efd269a394525a0013cc"
+      "sha256": "d756d1189b4422636ad4afa7be2834291bf073599575050fd8b05cbe73bbb65d",
+      "size": 18055,
+      "normalized_sha256": "d756d1189b4422636ad4afa7be2834291bf073599575050fd8b05cbe73bbb65d"
     },
     "formal/StorageProgram.lean": {
       "role": "index",
@@ -4117,9 +4117,9 @@
     },
     "formal/WireSemantics.lean": {
       "role": "index",
-      "sha256": "4076ad3eebabe31b4808c23c6b51ca18c38e1cbe08104b6b8f2c9784b4c77892",
-      "size": 18530,
-      "normalized_sha256": "4076ad3eebabe31b4808c23c6b51ca18c38e1cbe08104b6b8f2c9784b4c77892"
+      "sha256": "0e5e9e2d0955968bca363f4d9152b384cb9893e4022bcb3e13f3caf906808132",
+      "size": 16850,
+      "normalized_sha256": "0e5e9e2d0955968bca363f4d9152b384cb9893e4022bcb3e13f3caf906808132"
     },
     "formal/WorkspaceGraph.lean": {
       "role": "index",
