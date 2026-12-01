@@ -7,7 +7,7 @@ protocol_methods = [
   "library_retire", "library_status", "channel_open", "channel_frame", "channel_close",
 ]
 
-# 这里登记对外约定。验证器另从规范、WIT 和 Rust 派生实际集合，逐项求差。
+# 这里登记对外约定。验证器另从规范、WIT、Rust 接口/事件与运行时内置服务派生实际集合，逐项求差。
 [kernel_clauses]
 "T-EFF" = 7
 "T-COE" = 13
@@ -47,6 +47,19 @@ protocol_methods = [
 "cordis.web@1.1" = { activate = "已登记的页面版本成为活动入口", entry = "返回本次激活的访问地址和令牌", register = "登记指定页面版本及资源", unregister = "撤回指定页面版本及其注册" }
 "window@1.0" = { close = "关闭真实窗口并完成效应清理", open = "实际显示窗口后返回该窗口身份" }
 
+[events]
+"cordis.log@1.0" = { kind = "sync", accept = "运行时与插件日志按序派发同步记录，过滤与导出遵循订阅者配置且不阻断协议输出" }
+"kv.changed@1.0" = { kind = "sync", wit = true, accept = "每次成功写入后向当前域订阅者同步派发变更键，冻结拒绝写入时不派发" }
+"window.closed@1.0" = { kind = "async", accept = "真实窗口关闭并释放效应后异步通知订阅者携带对应窗口编号" }
+
+[runtime_builtins]
+"cordis.contract@1.0" = { methods = ["finish", "report", "request_state_roundtrip", "stage"], native_interface = "cordis.contract@1.0" }
+"cordis.data-dir@1.0" = { methods = ["path"], native_interface = "cordis.data-dir@1.0" }
+"cordis.forward@1.0" = { methods = ["close", "frame", "open"], native_interface = "cordis.forward@1.0" }
+"cordis.manage@1.1" = { methods = ["install", "replace_batch", "shutdown"], legacy_compat = true, operations = { install = "旧版管理接口返回固定的程序引用，仅向获授 legacy 权限的调用方暴露", replace_batch = "旧版批次替换将新终态兼容映射到 1.x 调用方，维持单批次原子决定", shutdown = "旧版停机请求受理后执行有序资源清理并结束运行时" } }
+"cordis.manage@2.0" = { methods = ["add", "configure", "install", "reload", "remove", "replace", "replace_batch", "result", "rollback", "shutdown"], native_interface = "cordis.manage@2.0" }
+"cordis.runtime@1.5" = { methods = ["snapshot"], native_interface = "cordis.runtime@1.3", compat_note = "运行时提供 1.5 次版本快照字段，向后兼容 SDK 1.3 消费者 trait（同主版本且 1.5 >= 1.3）" }
+
 [property.lifecycle]
 claim = "生产生命周期纯决策与 Lean 参考状态和动作一致，延迟谓词的调用次数遵守生成树的路径约束。"
 condition = "输入限于纯决策接口；执行器调度和插件回调在此接口之外。"
@@ -59,7 +72,7 @@ witness = "decisions"
 claim = "任意长度的内部生产依赖路径保持框架、公开包和生产代码的分区约束。"
 condition = "Cargo 工作区中的内部普通及构建依赖按所有平台取并集，运行时装配单独处理。"
 accept = "从本版 Cargo metadata 构造边集，Lean 对具体图检查三项闭包并实例化任意路径定理。"
-paths = ["Cargo.toml"]
+paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
 modules = ["WorkspaceGraph"]
 witness = "workspace"
 
@@ -67,14 +80,16 @@ witness = "workspace"
 claim = "依赖替换后旧视图保留清理所需的绑定，并将新增效应拒绝在过期纪元之外。"
 condition = "同一实例、同一状态锁上的登记；清理活性依赖宿主最终调度。"
 accept = "将真实 Context、Fiber 和 Effect 的锁内转换精化到同一模型，覆盖交错中的读取、登记和释放。"
-paths = ["crates/cordis/src/context.rs", "crates/cordis/src/effect.rs", "crates/cordis/src/fiber.rs", "crates/cordis/src/reflect.rs", "crates/cordis/src/registry.rs"]
+paths = ["crates/cordis/Cargo.toml", "crates/cordis/src/context.rs", "crates/cordis/src/effect.rs", "crates/cordis/src/fiber.rs", "crates/cordis/src/reflect.rs", "crates/cordis/src/registry.rs", "crates/cordis/src/events.rs", "crates/cordis/src/logger.rs"]
+scopes = ["crates/cordis/src/"]
 modules = ["KernelRefinement", "Scopes", "Admission", "Bindings", "PluginPrinciple"]
 
 [property.deployment]
 claim = "一次配置变更跨核心、监管器和持久化层形成同一部署决定，重启后恢复已经确认的绑定。"
 condition = "独占状态目录，操作系统遵守约定的同步和原子改名语义。"
 accept = "在线调用结果、离线查询和重启后的实际服务值指向同一决定；源码精化覆盖提交、恢复及确认后的清理失败。"
-paths = ["crates/cordis-runtime/src/control/batch.rs", "crates/cordis-runtime/src/control/sources.rs", "crates/cordis-runtime/src/storage.rs", "crates/cordis-supervisor/src/manager/batch.rs"]
+paths = ["crates/cordis-runtime/src/control/batch.rs", "crates/cordis-runtime/src/control/sources.rs", "crates/cordis-runtime/src/storage.rs", "crates/cordis-supervisor/src/manager/batch.rs", "plugins/watch/src/lib.rs"]
+scopes = ["crates/cordis-runtime/", "crates/cordis-supervisor/", "plugins/watch/"]
 modules = ["Composition", "BindingGraph", "StorageControlFlow", "StorageProgram", "Persistence"]
 
 [property.transport]
@@ -82,6 +97,7 @@ claim = "取消、截止、断连和服务换代期间，每次请求至多交�
 condition = "声明的预算及 UP/1 版本；对端和已在执行的回调满足终止前提。"
 accept = "发送、首次写入、结算和释放跨双方实现组成同一条迹；任意交错的安全性质与条件活性分别有依据。"
 paths = ["crates/cordis-up/src/rpc.rs", "crates/cordis-up/src/rpc/buffer.rs", "crates/cordis-routing/src/transfer.rs", "crates/cordis-channels/src/lib.rs", "sdks/python/cordis_sdk/wire.py", "sdks/typescript/cordis-sdk/src/wire.ts"]
+scopes = ["crates/cordis-up/", "crates/cordis-routing/", "crates/cordis-channels/", "plugins/forward-api/"]
 modules = ["Protocol", "RequestSemantics", "Routing", "Composition"]
 
 [property.native_retirement]
@@ -89,6 +105,7 @@ claim = "原生插件换代时，进行中的调用和析构仍可使用来源�
 condition = "插件遵守 ABI 所有权，原子操作与加载器满足已声明的平台约定。"
 accept = "动态库的 ABI 取得、交接、异步析构和最终关闭都有实现对应，退出和重启能保留所需的程序副本。"
 paths = ["crates/cordis-abi/src/buffer.rs", "crates/cordis-abi/src/future.rs", "crates/cordis-host/src/lease.rs", "crates/cordis-host/src/library.rs", "crates/cordis-process/src/cache.rs"]
+scopes = ["crates/cordis-abi/", "crates/cordis-host/", "crates/cordis-process/"]
 modules = ["NativeOwnership", "Concurrency", "AsyncSemantics"]
 
 [property.compat_dispatch]
@@ -104,6 +121,7 @@ claim = "调用方收到执行者发布的业务结果；无处理器、输入�
 condition = "调用方身份、同一作业编号；断连后重新查询时仍在该作业的保留期。"
 accept = "从公开提交到读取同一编号，核对正确输入的工作结果、失败诊断和取消后的终态；检查点与恢复维持同一归属。"
 paths = ["plugins/jobs-api/src/lib.rs", "plugins/jobs/src/lib.rs", "examples/ecosystem-showcase/run_showcase.py"]
+scopes = ["plugins/jobs/", "plugins/jobs-api/", "interfaces/jobs/"]
 
 [property.inflight_tool_replacement]
 claim = "真实 Python 工具完成写入但尚在等待应答时换代，旧调用报告退役；只有调用方显式重提后才再次观察到该次业务写入。"
@@ -125,6 +143,7 @@ claim = "兼容版本和默认配置能激活正常组件，错误候选的诊�
 condition = "同一支持的 ABI 或 UP 版本；同一进程的物理退出按分组隔离。"
 accept = "从清单、真实宿主握手到服务调用，核对故障组件、健康兄弟、替换候选及依赖方的状态和业务值。"
 paths = ["crates/cordis-runtime/src/catalog.rs", "crates/cordis-runtime/src/manifest.rs", "crates/cordis-artifact/src/manifest_policy.rs", "hosts/cordis-compat-node/src/host.mjs", "hosts/cordis-compat-node/src/bridge.mjs"]
+scopes = ["crates/cordis-artifact/", "hosts/cordis-compat-node/"]
 modules = ["ManifestCompatibility", "Deployment"]
 
 [property.authority]
@@ -132,6 +151,7 @@ claim = "实例、作用域和页面使用核心给出的身份读写服务，�
 condition = "核心签发的调用上下文，文件权限满足平台契约。"
 accept = "在两名独立调用者之间核对数据、凭据、工具及句柄的可见性，并跨重启与撤销追踪实际结果。"
 paths = ["crates/cordis-supervisor/src/manager/trusted.rs", "plugins/storage/src/lib.rs", "plugins/secrets/src/lib.rs", "plugins/mcp/src/lib.rs", "plugins/jobs/src/lib.rs"]
+scopes = ["plugins/storage/", "plugins/storage-api/", "interfaces/storage/", "plugins/secrets/", "plugins/secrets-api/", "plugins/mcp/", "plugins/mcp-api/"]
 modules = ["Architecture"]
 
 [property.web_lifecycle]
@@ -139,21 +159,66 @@ claim = "浏览器以配置的协议连接预期端点，依赖替换后恢复�
 condition = "支持的 WebSocket、合法页面来源、两个独立页面和可替换的后端。"
 accept = "观察真实页面中的业务读写、WS/WSS 握手、换代前后状态与断开后的资源归还。"
 paths = ["sdks/typescript/cordis-web/src/index.ts", "sdks/typescript/cordis-web/src/runtime.ts", "crates/cordis-web-deployment/src/pages.rs", "plugins/http/src/socket.rs", "plugins/http/assets/cordis-web.js"]
+scopes = ["sdks/typescript/cordis-web/", "crates/cordis-web-deployment/", "plugins/web-api/"]
+
+[property.http_routing]
+claim = "HTTP 动态前缀路由与按需拉取字节流按调用作用域登记与撤回，跨语言处理方保留端到端头部与完整正文。"
+condition = "合法的路由前缀与帧预算；流式读取在取消或结束时释放底层文件与连接。"
+accept = "在 Rust、Python 和 TypeScript 路由处理方上核对动态登记、换代等待、流式读写、超限拒绝与撤回后的路由切换。"
+paths = ["plugins/http/src/lib.rs", "plugins/http/src/server.rs", "plugins/http/src/routes/mod.rs", "plugins/http/src/routes/request.rs", "plugins/http/src/routes/body.rs", "plugins/stream-api/src/lib.rs"]
+scopes = ["plugins/http/", "plugins/http-api/", "plugins/stream-api/", "plugins/http-echo/", "plugins/http-echo-py/", "plugins/http-echo-ts/"]
+
+[property.kv_state_migration]
+claim = "Rust、Python 与 TypeScript 的 KV 提供方遵守相同的键序、字节值和版本化状态快照契约，热替换期间跨语言无损继承状态。"
+condition = "同一 kv.snapshot@1 状态模式与冻结协议；文件提供方依赖持久化刷盘前提。"
+accept = "执行跨语言读写、变更事件派发、冻结拒绝与连续多语言提供方替换，并核对契约套件断言与状态继承值。"
+paths = ["plugins/kv-api/src/lib.rs", "plugins/kv-mem-component/src/lib.rs", "plugins/kv-file/src/lib.rs", "plugins/kv-py/kv_py/__main__.py", "plugins/kv-ts/src/main.ts", "plugins/kv-contract/src/lib.rs"]
+scopes = ["plugins/kv-api/", "plugins/kv-mem/", "plugins/kv-mem-component/", "plugins/kv-file/", "plugins/kv-py/", "plugins/kv-ts/", "plugins/kv-contract/", "plugins/counter/", "plugins/counter-component/", "plugins/counter-py/"]
+
+[property.llm_streaming]
+claim = "LLM 补全与经字节流的流式补全遵守统一跨语言契约，流式输出按序交付并在结束后释放流资源。"
+condition = "公开 cordis.llm@1.0 与 cordis.byte-stream@1.0 接口版本及帧预算。"
+accept = "验证同步补全与流式分块输出的内容一致性、取消后的资源回收及跨语言类型表示。"
+paths = ["plugins/llm-api/src/lib.rs", "plugins/llm-mock/src/lib.rs", "interfaces/llm/llm.wit"]
+scopes = ["plugins/llm-api/", "plugins/llm-mock/", "interfaces/llm/"]
+
+[property.desktop_window]
+claim = "系统 WebView 窗口由独立进程主线程持有，打开返回窗口编号、关闭释放效应并派发异步关闭事件，崩溃退出可恢复。"
+condition = "具备系统桌面 GUI 与 WebView 运行时的目标平台。"
+accept = "在真实桌面会话中核对窗口打开、HTTP 页面接入、关闭事件派发及进程异常退出后的清理与恢复。"
+paths = ["plugins/window-api/src/lib.rs", "plugins/window/src/main.rs", "plugins/window/src/protocol.rs", "plugins/window/src/ui.rs"]
+scopes = ["plugins/window/", "plugins/window-api/"]
+
+[property.observability]
+claim = "终端日志插件按实例配置与等级阈值过滤并格式化同步日志，输出限定到标准错误以免干扰 UP/1 协议流。"
+condition = "运行根派发 cordis.log@1.0 同步事件。"
+accept = "核对等级过滤、多行缩进、时间差计算及标准错误隔离，并确认停用时撤销订阅效应。"
+paths = ["plugins/console-log/src/lib.rs", "plugins/console-log/src/format.rs", "plugins/console-log/src/config.rs"]
+scopes = ["plugins/console-log/"]
 
 [property.distribution]
 claim = "用户能从安装包启动服务、创建插件、完成调用并停机；升级和回滚后程序与配置一致。"
 condition = "支持的平台和正式发行布局，使用安装后的二进制与其实际依赖。"
 accept = "在三个目标平台分别记录安装、启动、有效 HTTP 响应、插件调用、升级及回滚的使用方结果。"
-paths = ["scripts/install.sh", "scripts/install.ps1", "tools/release.py", "tools/release/smoke.py", "crates/cordis-dev/src/scaffold.rs", "crates/cordis-runtime/src/cli.rs", "plugins/installer/src/lib.rs"]
+paths = ["scripts/install.sh", "scripts/install.ps1", "tools/release.py", "tools/release/smoke.py", "crates/cordis-dev/src/scaffold.rs", "crates/cordis-runtime/src/cli.rs", "plugins/installer/src/lib.rs", "tools/build_paths.py", "tools/build_paths.rs", "tools/path-remapping.json"]
+scopes = ["scripts/", "tools/release/", "crates/cordis-dev/", "crates/cordis-contract/", "plugins/installer/", "plugins/installer-api/"]
 
 [property.language_bindings]
 claim = "同一版本服务的跨语言调用在调用方、提供方和生成绑定中具有相同的参数、结果、错误和资源所有权。"
 condition = "公开 WIT 包及其实际依赖；跨语言调用使用相同的服务与方法版本。"
 accept = "逐方法比较类型和表示，独立调用双方核对业务值、错误及资源最终释放；结构检查单独列出。"
 paths = ["crates/cordis-idl/src/model.rs", "crates/cordis-idl/src/rust.rs", "crates/cordis-idl/src/script.rs", "crates/cordis-sdk-macros/src/interface.rs", "sdks/python/cordis_sdk/wit.py", "sdks/typescript/cordis-sdk/src/wit.ts"]
+scopes = ["crates/cordis-idl/", "crates/cordis-sdk-macros/", "crates/cordis-sdk/", "crates/cordis-types/", "sdks/python/", "sdks/typescript/"]
+
+[property.examples_acceptance]
+claim = "随仓库交付的原生、网页、内核与多语言生态综合示例可按文档命令构建、启动并通过端到端验收。"
+condition = "按各示例声明的工具链、解释器与本地端口环境运行。"
+accept = "构建并运行原生示例、网页示例、内核示例与生态综合示例，核对实际响应、换代与干净停机。"
+paths = ["examples/native/cordis.toml", "examples/web/build.mjs", "examples/ecosystem-showcase/run_showcase.py", "crates/cordis/examples/plugins.rs"]
+scopes = ["examples/native/", "examples/web/", "examples/ecosystem-showcase/", "crates/cordis/examples/"]
 
 [property.public_surfaces]
-claim = "公开 CLI 命令与选项、SDK 导出、原生 ABI 槽、平台特性及插件动态入口都有对应的行为规格或有依据的环境边界。"
+claim = "公开 CLI 命令与选项、SDK 导出、原生 ABI 槽、平台特性、运行时内置服务与公开事件都有对应的行为规格或有依据的环境边界。"
 condition = "按当前支持的平台、语言和可交付产物分别枚举；用户插件和操作系统作为有明确契约的环境。"
 accept = "将各平台构建产物和入口声明反查到规范，逐项说明组合限制与生命周期责任，新增入口产生新的义务。"
 paths = ["crates/cordis-runtime/src/cli.rs", "crates/cordis-dev/src/main.rs", "crates/cordis-abi/src/raw.rs", "crates/cordis-sdk/src/lib.rs", "sdks/python/cordis_sdk/__init__.py", "sdks/typescript/cordis-sdk/src/index.ts"]

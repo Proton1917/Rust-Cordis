@@ -118,7 +118,7 @@ jobs:
         run: python3 tools/conformance_run.py --output target/conformance-report.json
       - name: Reconcile declared obligations with production interfaces and this run's evidence
         run: |
-          python3 tools/system_obligations.py --formal target/formal-semantics.json --upstream-report target/conformance-report.json --output target/system-obligations.json
+          python3 tools/system_obligations.py --formal target/formal-semantics.json --upstream-report target/conformance-report.json --require-assigned --output target/system-obligations.json
           python3 -m unittest discover -s tools/tests -p 'test_system_obligations.py' -v
       - name: Preserve execution evidence
         if: always()
