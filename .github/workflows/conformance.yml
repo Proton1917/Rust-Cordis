@@ -76,6 +76,7 @@ jobs:
           cargo test -p cordis-host --test native native_retirement_metrics_and_open_handle_policy -- --exact
       - name: Check script SDK terminal ownership
         run: |
+          python3 -m pip install -r sdks/python/requirements.txt
           npm ci --ignore-scripts --prefix sdks/typescript
           npm run build --workspace cordis-sdk --prefix sdks/typescript
           npm ci --ignore-scripts --prefix tests/runtime-replay
@@ -101,7 +102,6 @@ jobs:
         run: python3 tools/conformance_run.py --output target/conformance-report.json
       - name: Run end-to-end and integration tests
         run: |
-          python3 -m pip install -r sdks/python/requirements.txt
           cargo test --locked -p cordis-runtime --test jobs_e2e --test storage_e2e --test secrets_e2e --test mcp_rpc_e2e --test llm_streaming_e2e --test observability_e2e --test kv_events_freeze_e2e --test manage_legacy_e2e --test manifest_policy_e2e --test http_and_forward_e2e --test web_wss_e2e --test examples_and_bindings_e2e --test public_surfaces_e2e --test languages -- --test-threads=2
           cargo test --locked -p cordis-runtime --test runtime -- management_and_checkpoints_survive_core_restart rollback_returns_to_previous_version_across_restart batch_restores_configuration_and_accepts_joint_interface_change batch_tickets_report_results_and_resubmit_after_core_restart shutdown_ticket_is_accepted_while_state_export_is_waiting reload_rediscovers_moved_source_and_keeps_the_running_copy offline:: confirmation::
           cargo test --locked -p cordis-installer --test installer_e2e
