@@ -57,8 +57,35 @@ jobs:
           else
             echo "version=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           fi
-      - name: Build and verify release archive
+      - name: Build release archive and verify architecture and privacy
         run: ${{ matrix.python }} tools/release.py "${{ steps.meta.outputs.version }}" --target ${{ matrix.target }}
+      - name: Smoke test installed release binaries via installer script (Unix)
+        if: matrix.os != 'windows-latest'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/cordis-install-test"
+          sh scripts/install.sh --version "$VERSION" --dir "$STAGE/dist" --base-url "file://$PWD/target/releases/$VERSION/${{ matrix.target }}" --no-modify-path
+          export PATH="$STAGE/dist/bin:$PATH"
+          python3 tools/release/smoke.py "$STAGE/dist"
+          cordis new "$STAGE/sample" --sdk-path "$PWD/crates/cordis-sdk"
+          cordis new-plugin hello --rust --project "$STAGE/sample"
+      - name: Smoke test installed release binaries via installer script (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "cordis-install-test"
+          $relDir = (Resolve-Path "target/releases/$env:VERSION/${{ matrix.target }}").Path
+          $fileUrl = ([Uri]$relDir).AbsoluteUri
+          & scripts/install.ps1 -Version $env:VERSION -InstallDir (Join-Path $stage "dist") -BaseUrl $fileUrl -NoModifyPath
+          $env:PATH = "$(Join-Path $stage 'dist\bin');$env:PATH"
+          python tools/release/smoke.py (Join-Path $stage "dist")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cordis.exe new (Join-Path $stage "sample") --sdk-path (Resolve-Path "crates/cordis-sdk").Path
+          cordis.exe new-plugin hello --rust --project (Join-Path $stage "sample")
       - name: Upload release assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
