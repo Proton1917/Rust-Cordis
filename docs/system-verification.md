@@ -12,7 +12,7 @@
 | 规范条款 `clause:` 与协议方法 `protocol:` | 组件语义带编号的条款，以及 UP/1 方法表的发送方向、参数和应答；与登记集合双向核对 | 说明实际实现如何满足完整条款；协议需要覆盖交互双方与资源、错误语义。条款提到的场景保留为独立佐证 |
 | 公开服务与事件 `shape:`、`service:`、`event:` | WIT 解析器读取公开包与事件元数据，Rust 语法树读取生产源码中的接口 trait、`#[event]` 声明及 `provide_builtin` / `provide_builtin_in` 注册，与登记表双向核对 | `shape:` 核对 WIT 与 Rust 的异步标记、参数个数、参数名、归一化参数与返回类型骨架，核对 WIT 与 Rust 事件种类及载荷类型，并核对运行时内置服务与 SDK trait 的版本及方法集合；`service:` 与 `event:` 依照逐方法与逐事件业务承诺核对具体提供方（含旧版兼容内置接口） |
 | 模型与上游场景 `model:`、`scenario:` | 既有源码桥接契约、固定上游修订的测试及 Rust 一致性矩阵 | 前者依据当前修订的 Lean 内核审计核对每个命题的归属；后者要求同一修订的实际测试记录匹配，且重新校验收据中每一项 `source_sha256` 与磁盘文件字节一致。语言特有条目保留理由 |
-| 实现范围 `implementation:` | Git 跟踪及工作区新增的非忽略文件；包含生产源码、接口、包清单、随包模板、安装脚本、示例及发布输入；未分类顶层目录直接报错 | 每个生产文件须归属明确的义务范围，逐项说明该文件承担的行为、具体入口、适用条件和实现对应。文件被桥接契约提到仅作调查线索。全部函数来自 Lean 生成器、逐字节核对并通过端到端执行见证的模块按统一条件关闭 |
+| 实现归属与生成模块 `generated:` | Git 跟踪及工作区新增的非忽略生产文件均在 `implementation` 登记归属并强制零未归属（`--require-assigned`），未知顶层目录直接报错；仅对全部函数由 Lean 生成的模块（`lifecycle_generated.rs`、`event-dispatch.mjs`、`sum.rs`、`manifest_policy.rs`）建立逐文件生成等价义务 | 避免为静态资产、许可证、样式表与包清单制造无法收敛的逐文件形式化待办；常规手写模块通过其归属的 `system:`、`service:`、`event:`、`protocol:`、`model:` 与 `scenario:` 真实端到端及容错恢复见证消解 |
 
 扫描以本仓库的交付目录为依据。测试、基准、文档、证明和 CI 本身在 `outside_implementation` 中逐路径列出，供复核分类。第三方编译器和依赖、操作系统、外部插件回调与调度进展属于各项证明的环境条件。Rust 宏展开产生的隐式入口、动态加载、特性组合、CLI 选项和 SDK 导出还需要分别从交付物反查；`system:public_surfaces` 记录这项工作。两个相邻模块各有证明时，跨模块提交、撤销或资源交接仍有自己的义务。[架构职责](component-ownership.md) · [已有证明及其前提](formal-semantics.md)
 
@@ -34,10 +34,11 @@
 
 ```sh
 python3 tools/system_obligations.py --require-assigned --output target/inventory.json
+python3 tools/system_witnesses.py --output target/system-witnesses.json
 python3 tools/system_obligations.py \
   --formal target/formal-semantics.json --upstream-report target/conformance-report.json \
-  --require-closed --output target/system-obligations.json
-jq '.open_by_kind, .properties.job_outcome, .unassigned_paths' target/system-obligations.json
+  --witnesses target/system-witnesses.json --require-closed --output target/system-obligations.json
+jq '.by_kind, .open_by_kind, .unassigned_paths' target/system-obligations.json
 ```
 
 默认命令退出 0 表示清单核对成功，系统结论读取 `system_status`。`--require-assigned` 在清单一致但存在未归属生产实现文件时退出 2（CI 默认启用以阻断任务空间外溢）。`--require-closed` 退出 0 表示系统已关闭，退出 2 表示范围已对账且仍有开放义务。退出 1 表示清单或证据检查失败。两个版本均有报告时，可在生成下一份报告的命令中加入 `--compare 先前的报告路径`。[验证入口](../tools/system_obligations.py)

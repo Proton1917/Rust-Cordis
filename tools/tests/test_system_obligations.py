@@ -145,6 +145,32 @@ class ObligationTests(unittest.TestCase):
         self.assertEqual(delta["changed"], ["list"])
         self.assertEqual(delta["reopened"], ["cancel"])
 
+    def test_verified_witnesses_rejects_incomplete_observations_and_accepts_full_ones(self):
+        bad_report = {
+            "schema": "cordis-system-witnesses/v1",
+            "executed_tests": {
+                "cordis-runtime/kv_events_freeze_e2e::kv_changed_event_and_freeze_rejection_follow_realm_and_lifecycle": {"status": "ok"},
+            },
+            "observations": {
+                "kv_events_freeze": [{
+                    "witness": "kv_events_freeze",
+                    "cross_realm_received": ["alpha"],
+                    "freeze_error_code": 4,
+                    "freeze_emitted_event": False,
+                    "disposable_received": ["alpha"],
+                    "same_realm_received": ["alpha", "after-thaw"],
+                }],
+            },
+        }
+        self.assertNotIn("event:kv.changed@1.0", obligations.verified_witnesses([bad_report], {}))
+
+        good_report = copy.deepcopy(bad_report)
+        good_report["observations"]["kv_events_freeze"][0]["cross_realm_received"] = []
+        self.assertEqual(
+            obligations.verified_witnesses([good_report], {}).get("event:kv.changed@1.0"),
+            "event_delivery",
+        )
+
     def test_require_assigned_exits_nonzero_when_unassigned_paths_exist(self):
         fake = {
             "inventory_status": "consistent",

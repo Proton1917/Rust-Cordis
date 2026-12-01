@@ -16,7 +16,9 @@ on:
       - 'tools/path-remapping.json'
       - 'tools/project_proof_scope.py'
       - 'tools/system_obligations.py'
+      - 'tools/system_witnesses.py'
       - 'tools/tests/test_system_obligations.py'
+      - 'tools/tests/test_system_witnesses.py'
       - 'docs/16-up1-protocol.md'
       - 'tests/typescript-sdk/**'
       - 'tests/python-sdk/**'
@@ -116,9 +118,13 @@ jobs:
         run: python3 -m unittest discover -s tools/tests -p 'test_conformance_run.py' -v
       - name: Execute every applicable conformance row
         run: python3 tools/conformance_run.py --output target/conformance-report.json
+      - name: Run headless system witnesses
+        run: |
+          python3 -m unittest discover -s tools/tests -p 'test_system_witnesses.py' -v
+          python3 tools/system_witnesses.py --output target/system-witnesses.json
       - name: Reconcile declared obligations with production interfaces and this run's evidence
         run: |
-          python3 tools/system_obligations.py --formal target/formal-semantics.json --upstream-report target/conformance-report.json --require-assigned --output target/system-obligations.json
+          python3 tools/system_obligations.py --formal target/formal-semantics.json --upstream-report target/conformance-report.json --witnesses target/system-witnesses.json --require-assigned --output target/system-obligations.json
           python3 -m unittest discover -s tools/tests -p 'test_system_obligations.py' -v
       - name: Preserve execution evidence
         if: always()
@@ -128,6 +134,7 @@ jobs:
           path: |
             target/conformance-report.json
             target/formal-semantics.json
+            target/system-witnesses.json
             target/system-obligations.json
           if-no-files-found: warn
 

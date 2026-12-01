@@ -520,7 +520,7 @@ impl Manager {
         Ok(())
     }
 
-    /// DOC-15 §6.3：按内核事件类别派发，远端监听器统一由 Listener 发送通知。
+    /// DOC-15 §6.3：按内核事件类别与命名事件隔离域派发，远端监听器统一由 Listener 发送通知。
     async fn emit(
         &self,
         context: &Context,
@@ -530,14 +530,18 @@ impl Manager {
         asynchronous: bool,
     ) -> Result<()> {
         let key = Interface::parse(&event)?.key;
+        let realm = context.realm_named(&key);
+        let filter = |listener: &Context| listener.realm_named(&key) == realm;
         let data: cordis::AnyArc = Arc::new(EventData { data, incoming });
         if asynchronous {
             context
-                .parallel_named(key, data)
+                .parallel_named_filtered(key.clone(), data, Some(&filter))
                 .await
                 .map_err(kernel_error)
         } else {
-            context.emit_named(key, &data).map_err(kernel_error)
+            context
+                .emit_named_filtered(key.clone(), &data, Some(&filter))
+                .map_err(kernel_error)
         }
     }
 }

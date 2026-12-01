@@ -626,13 +626,23 @@ impl Context {
 
     /// K-3、S-EVT-4：同步派发命名事件，首个监听器错误交回调用方。
     pub fn emit_named(&self, name: impl Into<Arc<str>>, args: &AnyArc) -> Result {
+        self.emit_named_filtered(name, args, None)
+    }
+
+    /// 按登记上下文筛选后同步派发命名事件；全局监听器不受过滤。
+    pub fn emit_named_filtered(
+        &self,
+        name: impl Into<Arc<str>>,
+        args: &AnyArc,
+        filter: Option<&dyn Fn(&Context) -> bool>,
+    ) -> Result {
         let name = name.into();
         let hooks = self.event_snapshot_key(
             EventId::Named(name.clone(), false),
             name,
             DispatchMode::Emit,
             || args.clone(),
-            None,
+            filter,
         );
         self.dispatch_sync::<NamedSync>(hooks, args, true)
             .map_or(Ok(()), Err)
@@ -692,13 +702,23 @@ impl Context {
 
     /// K-3、S-EVT-5：并发等待命名事件的异步监听器，汇总全部错误。
     pub fn parallel_named(&self, name: impl Into<Arc<str>>, args: AnyArc) -> Task<Result> {
+        self.parallel_named_filtered(name, args, None)
+    }
+
+    /// 按登记上下文筛选后并发等待命名事件的异步监听器；全局监听器不受过滤。
+    pub fn parallel_named_filtered(
+        &self,
+        name: impl Into<Arc<str>>,
+        args: AnyArc,
+        filter: Option<&dyn Fn(&Context) -> bool>,
+    ) -> Task<Result> {
         let name = name.into();
         let hooks = self.event_snapshot_key(
             EventId::Named(name.clone(), true),
             name.clone(),
             DispatchMode::Parallel,
             || args.clone(),
-            None,
+            filter,
         );
         self.parallel_hooks::<NamedAsync>(hooks, args, name)
     }

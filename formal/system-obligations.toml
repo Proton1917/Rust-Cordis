@@ -122,6 +122,7 @@ condition = "调用方身份、同一作业编号；断连后重新查询时仍�
 accept = "从公开提交到读取同一编号，核对正确输入的工作结果、失败诊断和取消后的终态；检查点与恢复维持同一归属。"
 paths = ["plugins/jobs-api/src/lib.rs", "plugins/jobs/src/lib.rs", "examples/ecosystem-showcase/run_showcase.py"]
 scopes = ["plugins/jobs/", "plugins/jobs-api/", "interfaces/jobs/"]
+witness = "jobs_e2e"
 
 [property.inflight_tool_replacement]
 claim = "真实 Python 工具完成写入但尚在等待应答时换代，旧调用报告退役；只有调用方显式重提后才再次观察到该次业务写入。"
@@ -181,6 +182,7 @@ condition = "公开 cordis.llm@1.0 与 cordis.byte-stream@1.0 接口版本及帧
 accept = "验证同步补全与流式分块输出的内容一致性、取消后的资源回收及跨语言类型表示。"
 paths = ["plugins/llm-api/src/lib.rs", "plugins/llm-mock/src/lib.rs", "interfaces/llm/llm.wit"]
 scopes = ["plugins/llm-api/", "plugins/llm-mock/", "interfaces/llm/"]
+witness = "llm_streaming"
 
 [property.desktop_window]
 claim = "系统 WebView 窗口由独立进程主线程持有，打开返回窗口编号、关闭释放效应并派发异步关闭事件，崩溃退出可恢复。"
@@ -195,6 +197,7 @@ condition = "运行根派发 cordis.log@1.0 同步事件。"
 accept = "核对等级过滤、多行缩进、时间差计算及标准错误隔离，并确认停用时撤销订阅效应。"
 paths = ["plugins/console-log/src/lib.rs", "plugins/console-log/src/format.rs", "plugins/console-log/src/config.rs"]
 scopes = ["plugins/console-log/"]
+witness = "observability"
 
 [property.distribution]
 claim = "用户能从安装包启动服务、创建插件、完成调用并停机；升级和回滚后程序与配置一致。"

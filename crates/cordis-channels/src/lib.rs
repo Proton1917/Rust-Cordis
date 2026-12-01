@@ -275,3 +275,478 @@ impl Handler for Logical {
         self.0.notify(peer, method, params)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cordis_up::{Limits, Message, decode, encode};
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    struct RecordingHandler {
+        events: mpsc::UnboundedSender<(String, Value)>,
+    }
+
+    impl Handler for RecordingHandler {
+        fn request(
+            &self,
+            _peer: Connection,
+            method: String,
+            params: Payload,
+        ) -> HandlerFuture<'_, Result<Outgoing>> {
+            let value = params.value().clone();
+            let _ = self.events.send((format!("req:{method}"), value.clone()));
+            Box::pin(async move {
+                Ok(Outgoing::new(Value::Map(vec![
+                    (Value::Text("echo_method".into()), Value::Text(method)),
+                    (Value::Text("echo_params".into()), value),
+                ])))
+            })
+        }
+
+        fn notify(
+            &self,
+            _peer: Connection,
+            method: String,
+            params: Payload,
+        ) -> HandlerFuture<'_, Result<()>> {
+            let _ = self
+                .events
+                .send((format!("notify:{method}"), params.value().clone()));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    type EventRx = mpsc::UnboundedReceiver<(String, Value)>;
+
+    fn connected_pair(
+        parent_id: u64,
+        remote_id: u64,
+    ) -> (Connection, Connection, EventRx, EventRx) {
+        let (a, b) = tokio::io::duplex(64 * 1024);
+        let (a_read, a_write) = tokio::io::split(a);
+        let (b_read, b_write) = tokio::io::split(b);
+        let (parent_tx, parent_rx) = mpsc::unbounded_channel();
+        let (remote_tx, remote_rx) = mpsc::unbounded_channel();
+        let options = ConnectionOptions::default();
+        let parent = Connection::attach(
+            parent_id,
+            a_read,
+            a_write,
+            options.clone(),
+            Arc::new(RecordingHandler { events: parent_tx }),
+        )
+        .unwrap();
+        let remote = Connection::attach(
+            remote_id,
+            b_read,
+            b_write,
+            options,
+            Arc::new(RecordingHandler { events: remote_tx }),
+        )
+        .unwrap();
+        (parent, remote, parent_rx, remote_rx)
+    }
+
+    fn dummy_handler() -> (Arc<dyn Handler>, mpsc::UnboundedReceiver<(String, Value)>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Arc::new(RecordingHandler { events: tx }), rx)
+    }
+
+    fn open_req(channel: u64) -> Open {
+        Open {
+            channel,
+            metadata: Value::Null,
+        }
+    }
+
+    #[tokio::test]
+    async fn unauthorized_connection_is_rejected_with_code_9() {
+        let invalid = Channels::new(Options {
+            max_channels: 0,
+            ..Default::default()
+        });
+        assert_eq!(invalid.err().unwrap().code, 2);
+
+        let channels = Channels::new(Options::default()).unwrap();
+        let (parent, remote, _parent_rx, _remote_rx) = connected_pair(10, 11);
+        let (handler, _rx) = dummy_handler();
+
+        let open_err = channels
+            .open(parent.clone(), &open_req(1), 100, handler)
+            .err()
+            .expect("未授权连接 open 必须返回错误");
+        assert_eq!(open_err.code, 9, "{open_err}");
+
+        let frame_err = channels
+            .frame(
+                parent.id(),
+                Frame {
+                    channel: 1,
+                    frame: Value::Bytes(vec![1, 2, 3]),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(frame_err.code, 9, "{frame_err}");
+
+        let close_err = channels
+            .close(
+                parent.id(),
+                Close {
+                    channel: 1,
+                    reason: "bye".into(),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(close_err.code, 9, "{close_err}");
+
+        parent.terminate("done");
+        remote.terminate("done");
+    }
+
+    #[tokio::test]
+    async fn non_monotonic_channel_id_is_rejected_with_code_2() {
+        let channels = Channels::new(Options::default()).unwrap();
+        let (parent, remote, _parent_rx, _remote_rx) = connected_pair(20, 21);
+        channels.authorize(parent.id());
+
+        let (handler, _rx) = dummy_handler();
+        let zero_err = channels
+            .open(parent.clone(), &open_req(0), 200, handler.clone())
+            .err()
+            .expect("channel 0 必须被拒绝");
+        assert_eq!(zero_err.code, 2, "{zero_err}");
+
+        let ch5 = channels
+            .open(parent.clone(), &open_req(5), 201, handler.clone())
+            .expect("首次打开 channel 5 应成功");
+        assert!(ch5.is_alive());
+
+        let equal_err = channels
+            .open(parent.clone(), &open_req(5), 202, handler.clone())
+            .err()
+            .expect("重复 channel 5 必须被拒绝");
+        assert_eq!(equal_err.code, 2, "{equal_err}");
+
+        let lower_err = channels
+            .open(parent.clone(), &open_req(3), 203, handler)
+            .err()
+            .expect("小于 last 的 channel 3 必须被拒绝");
+        assert_eq!(lower_err.code, 2, "{lower_err}");
+
+        channels.revoke(parent.id(), "cleanup");
+        let _ = timeout(Duration::from_secs(2), ch5.closed()).await;
+        parent.terminate("done");
+        remote.terminate("done");
+    }
+
+    #[tokio::test]
+    async fn exceeding_channel_budget_is_rejected_with_code_8() {
+        let channels = Channels::new(Options {
+            max_channels: 2,
+            ..Default::default()
+        })
+        .unwrap();
+        let (parent, remote, _parent_rx, _remote_rx) = connected_pair(30, 31);
+        channels.authorize(parent.id());
+
+        let (handler, _rx) = dummy_handler();
+        let ch1 = channels
+            .open(parent.clone(), &open_req(1), 301, handler.clone())
+            .unwrap();
+        let ch2 = channels
+            .open(parent.clone(), &open_req(2), 302, handler.clone())
+            .unwrap();
+
+        let over_err = channels
+            .open(parent.clone(), &open_req(3), 303, handler.clone())
+            .err()
+            .expect("超过 max_channels 上限必须返回 code 8");
+        assert_eq!(over_err.code, 8, "{over_err}");
+
+        channels
+            .close(
+                parent.id(),
+                Close {
+                    channel: 1,
+                    reason: "release slot".into(),
+                },
+            )
+            .unwrap();
+        let _ = timeout(Duration::from_secs(2), ch1.closed())
+            .await
+            .expect("ch1 应关闭");
+
+        let ch3 = channels
+            .open(parent.clone(), &open_req(3), 303, handler)
+            .expect("释放额度后应允许打开新通道");
+        assert!(ch3.is_alive());
+
+        channels.revoke(parent.id(), "cleanup");
+        let _ = timeout(Duration::from_secs(2), ch2.closed()).await;
+        let _ = timeout(Duration::from_secs(2), ch3.closed()).await;
+        parent.terminate("done");
+        remote.terminate("done");
+    }
+
+    #[tokio::test]
+    async fn unknown_channel_frame_and_close_are_rejected() {
+        let channels = Channels::new(Options::default()).unwrap();
+        let (parent, remote, _parent_rx, _remote_rx) = connected_pair(40, 41);
+        channels.authorize(parent.id());
+
+        // 未打开过的未知通道编号（channel > last）必须以 code 4 拒绝。
+        let unknown_frame = channels
+            .frame(
+                parent.id(),
+                Frame {
+                    channel: 99,
+                    frame: Value::Bytes(vec![0xa0]),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(unknown_frame.code, 4, "{unknown_frame}");
+
+        // 未授权父连接的 close 返回 code 9。
+        let unauth_close = channels
+            .close(
+                9999,
+                Close {
+                    channel: 99,
+                    reason: "unknown".into(),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(unauth_close.code, 9, "{unauth_close}");
+
+        // 打开通道 2，随后关闭；对已授权连接关闭未知通道 99 为幂等空操作，不影响存活通道。
+        let (handler, _rx) = dummy_handler();
+        let ch2 = channels
+            .open(parent.clone(), &open_req(2), 402, handler.clone())
+            .unwrap();
+        let ch3 = channels
+            .open(parent.clone(), &open_req(3), 403, handler)
+            .unwrap();
+
+        channels
+            .close(
+                parent.id(),
+                Close {
+                    channel: 99,
+                    reason: "non-existent".into(),
+                },
+            )
+            .unwrap();
+        assert!(ch2.is_alive());
+        assert!(ch3.is_alive());
+
+        // 传入非字节串载荷的 frame 仅结束目标逻辑通道，不破坏父连接或其他通道。
+        channels
+            .frame(
+                parent.id(),
+                Frame {
+                    channel: 2,
+                    frame: Value::Text("not-bytes".into()),
+                },
+            )
+            .unwrap();
+        let reason = timeout(Duration::from_secs(2), ch2.closed())
+            .await
+            .expect("非法载荷类型应关闭目标逻辑通道");
+        assert!(reason.contains("CBOR"), "关闭原因：{reason}");
+        assert!(parent.is_alive());
+        assert!(ch3.is_alive());
+
+        // 已关闭通道（channel <= last）上晚到的 frame 被静默忽略，仍未打开的 100 返回 code 4。
+        channels
+            .close(
+                parent.id(),
+                Close {
+                    channel: 3,
+                    reason: "done".into(),
+                },
+            )
+            .unwrap();
+        let _ = timeout(Duration::from_secs(2), ch3.closed()).await;
+        channels
+            .frame(
+                parent.id(),
+                Frame {
+                    channel: 3,
+                    frame: Value::Bytes(vec![0xa0]),
+                },
+            )
+            .unwrap();
+        let still_unknown = channels
+            .frame(
+                parent.id(),
+                Frame {
+                    channel: 100,
+                    frame: Value::Bytes(vec![0xa0]),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(still_unknown.code, 4, "{still_unknown}");
+
+        channels.revoke(parent.id(), "cleanup");
+        parent.terminate("done");
+        remote.terminate("done");
+    }
+
+    #[tokio::test]
+    async fn open_frame_close_and_revoke_close_owned_channels() {
+        let channels = Channels::new(Options::default()).unwrap();
+        let (parent, remote, _parent_rx, mut remote_rx) = connected_pair(50, 51);
+        channels.authorize(parent.id());
+
+        let (handler1, mut logical1_rx) = dummy_handler();
+        let (handler2, _logical2_rx) = dummy_handler();
+        let (handler3, _logical3_rx) = dummy_handler();
+
+        let ch1 = channels
+            .open(parent.clone(), &open_req(1), 501, handler1)
+            .unwrap();
+        let ch2 = channels
+            .open(parent.clone(), &open_req(2), 502, handler2)
+            .unwrap();
+        let ch3 = channels
+            .open(parent.clone(), &open_req(3), 503, handler3)
+            .unwrap();
+
+        // 通过 channel_frame 注入真实 UP/1 请求，验证逻辑通道处理并将响应作为 channel_frame 回传到外层连接。
+        let req_bytes = encode(
+            &Message::Request {
+                id: 7,
+                method: "ping".into(),
+                params: Value::Map(vec![(Value::Text("k".into()), Value::Text("v".into()))]),
+            },
+            &Limits::DEFAULT,
+        )
+        .unwrap();
+        channels
+            .frame(
+                parent.id(),
+                Frame {
+                    channel: 1,
+                    frame: Value::Bytes(req_bytes),
+                },
+            )
+            .unwrap();
+
+        let (logical_event, logical_params) = timeout(Duration::from_secs(2), logical1_rx.recv())
+            .await
+            .expect("等待逻辑处理器收到请求超时")
+            .unwrap();
+        assert_eq!(logical_event, "req:ping");
+        assert_eq!(
+            logical_params,
+            Value::Map(vec![(Value::Text("k".into()), Value::Text("v".into()))])
+        );
+
+        let (outer_event, outer_params) = timeout(Duration::from_secs(2), remote_rx.recv())
+            .await
+            .expect("等待外层连接收到 channel_frame 通知超时")
+            .unwrap();
+        assert_eq!(outer_event, "notify:channel_frame");
+        let relayed: Frame = outer_params.deserialized().unwrap();
+        assert_eq!(relayed.channel, 1);
+        let Value::Bytes(response_bytes) = relayed.frame else {
+            panic!("channel_frame 载荷应为字节串");
+        };
+        let response = decode(&response_bytes, &Limits::DEFAULT).unwrap();
+        assert_eq!(
+            response,
+            Message::Response {
+                id: 7,
+                result: Ok(Value::Map(vec![
+                    (
+                        Value::Text("echo_method".into()),
+                        Value::Text("ping".into()),
+                    ),
+                    (
+                        Value::Text("echo_params".into()),
+                        Value::Map(vec![(Value::Text("k".into()), Value::Text("v".into()))]),
+                    ),
+                ])),
+            }
+        );
+
+        // 逻辑通道内尝试嵌套转发请求（channel_open）必须返回 code 9 并终止该通道。
+        let nested_req = encode(
+            &Message::Request {
+                id: 8,
+                method: "channel_open".into(),
+                params: Value::Map(vec![(Value::Text("channel".into()), Value::from(1u64))]),
+            },
+            &Limits::DEFAULT,
+        )
+        .unwrap();
+        channels
+            .frame(
+                parent.id(),
+                Frame {
+                    channel: 3,
+                    frame: Value::Bytes(nested_req),
+                },
+            )
+            .unwrap();
+        let ch3_closed = timeout(Duration::from_secs(2), ch3.closed())
+            .await
+            .expect("嵌套转发请求应终止 ch3");
+        assert!(ch3_closed.contains("嵌套转发"), "关闭原因：{ch3_closed}");
+        assert!(ch1.is_alive());
+        assert!(ch2.is_alive());
+
+        // 显式关闭 ch1：ch1 关闭且外层收到 channel_close，ch2 仍存活。
+        channels
+            .close(
+                parent.id(),
+                Close {
+                    channel: 1,
+                    reason: "tab closed".into(),
+                },
+            )
+            .unwrap();
+        let ch1_closed = timeout(Duration::from_secs(2), ch1.closed())
+            .await
+            .expect("ch1 应关闭");
+        assert!(ch1_closed.contains("tab closed"), "关闭原因：{ch1_closed}");
+        assert!(ch2.is_alive());
+
+        // 等待外层连接收到 ch1 的 channel_close 通知（忽略此前 ch3 的关闭通知）。
+        let mut saw_ch1_close = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while tokio::time::Instant::now() < deadline {
+            if let Ok(Some((event, payload))) =
+                timeout(Duration::from_millis(200), remote_rx.recv()).await
+                && event == "notify:channel_close"
+                && let Ok(closed) = payload.deserialized::<Close>()
+                && closed.channel == 1
+            {
+                saw_ch1_close = true;
+                break;
+            }
+        }
+        assert!(saw_ch1_close, "外层连接应收到 ch1 的 channel_close 通知");
+
+        // revoke 必须撤销父连接授权并终止所有剩余逻辑通道（ch2）。
+        channels.revoke(parent.id(), "forwarder retired");
+        let ch2_closed = timeout(Duration::from_secs(2), ch2.closed())
+            .await
+            .expect("revoke 必须关闭所有归属通道");
+        assert!(
+            ch2_closed.contains("forwarder retired"),
+            "关闭原因：{ch2_closed}"
+        );
+
+        let (after_handler, _rx) = dummy_handler();
+        let after_revoke = channels
+            .open(parent.clone(), &open_req(4), 504, after_handler)
+            .err()
+            .expect("revoke 后再 open 必须以 code 9 拒绝");
+        assert_eq!(after_revoke.code, 9, "{after_revoke}");
+
+        parent.terminate("done");
+        remote.terminate("done");
+    }
+}

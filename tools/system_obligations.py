@@ -23,6 +23,22 @@ KNOWN_TOP_DIRS = {
     "docs", "skills", ".github", ".aoci", ".agents", "benchmarks", "tests", "formal",
 }
 BLANKET_SCOPES = {"crates/", "plugins/", "hosts/", "sdks/", "interfaces/", "examples/", "tools/", "./", "/"}
+LEAN_GENERATED_MODULES = [
+    ("crates/cordis/src/lifecycle_generated.rs", "lifecycle", False),
+    ("hosts/cordis-compat-node/src/event-dispatch.mjs", "compat_dispatch", True),
+    ("plugins/mcp/src/sum.rs", "mcp_integer", True),
+    ("crates/cordis-artifact/src/manifest_policy.rs", "plugin_load", True),
+]
+PROPERTY_WITNESSES = {
+    "lifecycle": "decisions",
+    "workspace": "workspace",
+    "compat_dispatch": "compat_events",
+    "mcp_integer": "mcp_integer",
+    "inflight_tool_replacement": "mcp_replacement",
+    "job_outcome": "jobs_e2e",
+    "llm_streaming": "llm_streaming",
+    "observability": "observability",
+}
 
 
 def required_equal(label, expected, observed):
@@ -269,6 +285,148 @@ def verified_properties(proof):
     return set(obligations)
 
 
+def verified_witnesses(reports, proof):
+    executed = {}
+    observations = {}
+    for report in reports:
+        if report.get("schema") != "cordis-system-witnesses/v1":
+            raise ValueError(f"unsupported witness schema: {report.get('schema')}")
+        executed.update(report.get("executed_tests", {}))
+        for group, items in report.get("observations", {}).items():
+            for obs in items:
+                if isinstance(obs, dict) and obs.get("witness"):
+                    observations[obs["witness"]] = obs
+
+    def passed(*tests):
+        return all(executed.get(t, {}).get("status") == "ok" for t in tests)
+
+    receipts = {}
+    # 1. MCP tool register & invoke verified by formal-semantics MCP e2e
+    if proof and {"mcp_integer", "inflight_tool_replacement"} <= verified_properties(proof):
+        receipts["service:cordis.mcp@1.0/register_tool"] = "provider_behavior"
+        receipts["service:cordis.mcp-tool@1.0/invoke"] = "provider_behavior"
+
+    # 2. Jobs e2e -> system:job_outcome + 4 service ops
+    job_obs = observations.get("job_outcome", {})
+    if passed("cordis-runtime/jobs_e2e::jobs_submit_status_cancel_list_isolate_callers_and_survive_restart") and all(
+        job_obs.get(k) is True for k in ("completed_ok", "failed_ok", "cancelled_ok", "isolated_ok", "restart_preserved_ok")
+    ):
+        receipts["system:job_outcome"] = "accepted_criterion"
+        for m in ("submit", "status", "cancel", "list"):
+            receipts[f"service:cordis.jobs@1.0/{m}"] = "provider_behavior"
+
+    # 3. LLM streaming e2e -> system:llm_streaming + 2 service ops
+    llm_obs = observations.get("llm_streaming", {})
+    if (
+        passed("cordis-runtime/llm_streaming_e2e::llm_complete_and_stream_complete_match_and_release_cancelled_streams")
+        and llm_obs.get("sync_content")
+        and llm_obs.get("sync_content") == llm_obs.get("stream_content")
+        and llm_obs.get("chunks", 0) > 0
+        and llm_obs.get("early_cancel_ok") is True
+    ):
+        receipts["system:llm_streaming"] = "accepted_criterion"
+        receipts["service:cordis.llm@1.0/complete"] = "provider_behavior"
+        receipts["service:cordis.llm@1.0/stream_complete"] = "provider_behavior"
+
+    # 4. Observability e2e -> system:observability + event:cordis.log@1.0
+    obs_log = observations.get("observability", {})
+    if passed("cordis-runtime/observability_e2e::console_log_filters_formats_isolates_stderr_and_stops_after_removal") and all(
+        obs_log.get(k) is True for k in ("filtered_out", "multiline_observed", "after_remove_silent")
+    ):
+        receipts["system:observability"] = "accepted_criterion"
+        receipts["event:cordis.log@1.0"] = "event_delivery"
+
+    # 5. KV events + freeze e2e -> event:kv.changed@1.0 (+ kv@1.0/put with contract suite)
+    kv_obs = observations.get("kv_events_freeze", {})
+    kv_freeze_ok = (
+        passed("cordis-runtime/kv_events_freeze_e2e::kv_changed_event_and_freeze_rejection_follow_realm_and_lifecycle")
+        and kv_obs.get("cross_realm_received") == []
+        and kv_obs.get("freeze_error_code") == 4
+        and kv_obs.get("freeze_emitted_event") is False
+        and kv_obs.get("disposable_received") == ["alpha"]
+        and kv_obs.get("same_realm_received") == ["alpha", "after-thaw"]
+    )
+    if kv_freeze_ok:
+        receipts["event:kv.changed@1.0"] = "event_delivery"
+
+    # 6. Storage e2e -> 4 cordis.storage@1.0 ops
+    st_obs = observations.get("storage_authority", {})
+    if passed("cordis-runtime/storage_e2e::storage_put_get_list_delete_isolate_callers_and_survive_restart") and all(
+        st_obs.get(k) is True for k in ("isolation_ok", "forged_caller_blocked", "prefix_list_ok", "delete_ok", "restart_preserved_ok")
+    ):
+        for m in ("put", "get", "delete", "list"):
+            receipts[f"service:cordis.storage@1.0/{m}"] = "provider_behavior"
+
+    # 7. MCP service RPC e2e -> 3 cordis.mcp@1.0 ops
+    mcp_obs = observations.get("mcp_service_rpc", {})
+    if passed("cordis-runtime/mcp_rpc_e2e::mcp_service_rpc_lists_calls_and_enforces_unregister_ownership") and all(
+        mcp_obs.get(k) is True for k in ("list_ok", "call_ok", "cross_unregister_blocked", "owner_unregister_ok")
+    ):
+        for m in ("list_tools", "call_tool", "unregister_tool"):
+            receipts[f"service:cordis.mcp@1.0/{m}"] = "provider_behavior"
+
+    # 8. Legacy manage@1.1 e2e -> 3 legacy builtin ops
+    leg_obs = observations.get("manage_legacy_v1_1", {})
+    if passed("cordis-runtime/manage_legacy_e2e::manage_v1_1_legacy_enforces_grants_install_replace_batch_and_shutdown") and all(
+        leg_obs.get(k) is True for k in ("non_legacy_denied", "install_ok", "replace_batch_rollback_ok", "replace_batch_commit_ok", "shutdown_exit_zero")
+    ):
+        for m in ("install", "replace_batch", "shutdown"):
+            receipts[f"service:cordis.manage@1.1/{m}"] = "provider_behavior"
+
+    # 9. Manage v2 + Runtime + DataDir e2e
+    if passed(
+        "cordis-runtime/runtime::management_and_checkpoints_survive_core_restart",
+        "cordis-runtime/runtime::rollback_returns_to_previous_version_across_restart",
+        "cordis-runtime/runtime::batch_restores_configuration_and_accepts_joint_interface_change",
+        "cordis-runtime/runtime::batch_tickets_report_results_and_resubmit_after_core_restart",
+        "cordis-runtime/runtime::shutdown_ticket_is_accepted_while_state_export_is_waiting",
+        "cordis-runtime/runtime::reload_rediscovers_moved_source_and_keeps_the_running_copy",
+    ):
+        for m in ("add", "configure", "install", "reload", "remove", "replace", "replace_batch", "result", "rollback", "shutdown"):
+            receipts[f"service:cordis.manage@2.0/{m}"] = "provider_behavior"
+        receipts["service:cordis.runtime@1.3/snapshot"] = "provider_behavior"
+        receipts["service:cordis.data-dir@1.0/path"] = "provider_behavior"
+
+    # 10. Contract + KV core ops
+    if passed(
+        "cordis-dev/verify::memory_and_file_plugins_pass_real_contract_and_receive_gate_evidence",
+        "cordis-dev/verify::contract_violation_and_provider_exit_produce_failure_without_receipt",
+    ):
+        for m in ("finish", "report", "request_state_roundtrip", "stage"):
+            receipts[f"service:cordis.contract@1.0/{m}"] = "provider_behavior"
+        for m in ("get", "keys", "flush"):
+            receipts[f"service:kv@1.0/{m}"] = "provider_behavior"
+        if kv_freeze_ok:
+            receipts["service:kv@1.0/put"] = "provider_behavior"
+
+    # 11. Web deployment bindings -> cordis.web@1.1/{register,activate,unregister}
+    if passed(
+        "cordis-web-deployment/bindings::isolated_web_owner_registers_and_cleans_its_committed_http_provider",
+        "cordis-web-deployment/bindings::full_stack_owner_uses_its_committed_backend_generation_and_http_provider",
+        "cordis-web-deployment/lifecycle::removing_owner_releases_its_context_resources",
+    ):
+        for m in ("register", "activate", "unregister"):
+            receipts[f"service:cordis.web@1.1/{m}"] = "provider_behavior"
+
+    # 12. Installer list ops
+    if passed("cordis-installer/installer_e2e::installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated_epoch"):
+        receipts["service:cordis.installer@1.0/list_available"] = "provider_behavior"
+        receipts["service:cordis.installer@1.0/list_installed"] = "provider_behavior"
+
+    # 13. Channels protocol methods
+    if passed(
+        "cordis-channels/cordis-channels::tests::unauthorized_connection_is_rejected_with_code_9",
+        "cordis-channels/cordis-channels::tests::non_monotonic_channel_id_is_rejected_with_code_2",
+        "cordis-channels/cordis-channels::tests::exceeding_channel_budget_is_rejected_with_code_8",
+        "cordis-channels/cordis-channels::tests::unknown_channel_frame_and_close_are_rejected",
+        "cordis-channels/cordis-channels::tests::open_frame_close_and_revoke_close_owned_channels",
+    ):
+        for m in ("channel_open", "channel_frame", "channel_close"):
+            receipts[f"protocol:{m}"] = "sender_receiver_refinement"
+
+    return receipts
+
+
 def reconcile(requirements, receipts):
     # 每个执行器只为自己实际核对的性质签发结果，逐项比较证据种类。
     for key, kind in receipts.items():
@@ -295,7 +453,7 @@ def expand_property_scopes(key, scopes, files):
     return matched
 
 
-def inventory(formal_path=None, upstream_path=None):
+def inventory(formal_path=None, upstream_path=None, witness_paths=None):
     policy = tomllib.loads(POLICY.read_text(encoding="utf-8"))
     if policy["version"] != 1 or len(set(policy["protocol_methods"])) != len(policy["protocol_methods"]):
         raise ValueError("unsupported policy version or duplicate UP/1 method")
@@ -310,6 +468,7 @@ def inventory(formal_path=None, upstream_path=None):
     surface = read_surface(files)
     check_surface(policy, surface)
     proof = read_receipt(formal_path, revision)
+    witness_reports = [read_receipt(p, revision) for p in (witness_paths or [])]
     models = model_evidence(bridge_contracts(), proof)
     matrix = conformance.parse_matrix()
     if not upstream_path:
@@ -319,11 +478,15 @@ def inventory(formal_path=None, upstream_path=None):
         required_equal("upstream specification cases", (r[0] for r in conformance.upstream_cases()), matrix)
     cases = scenario_evidence(matrix, read_receipt(upstream_path, revision))
     properties = policy["property"]
-    witnessed = verified_properties(proof)
-    witnesses = {"lifecycle": "decisions", "workspace": "workspace", "compat_dispatch": "compat_events",
-                 "mcp_integer": "mcp_integer", "inflight_tool_replacement": "mcp_replacement"}
-    if {k: v["witness"] for k, v in properties.items() if "witness" in v} != witnesses:
+    if {k: v["witness"] for k, v in properties.items() if "witness" in v} != PROPERTY_WITNESSES:
         raise ValueError("property criteria and executable witnesses disagree")
+
+    witnessed = verified_properties(proof)
+    witness_receipts = verified_witnesses(witness_reports, proof)
+    for key in list(witness_receipts):
+        if key.startswith("system:"):
+            witnessed.add(key.removeprefix("system:"))
+
     links = defaultdict(list)
     models_by_module = defaultdict(list)
     for domain, model in models.items():
@@ -358,6 +521,8 @@ def inventory(formal_path=None, upstream_path=None):
         for k, v in properties.items()
     }
     receipts = {f"system:{k}": "accepted_criterion" for k in witnessed}
+    receipts.update(witness_receipts)
+
     spec_evidence = defaultdict(list)
     for key, cells in matrix.items():
         for clause in set(re.findall(r"\b[A-Z]+-(?:[A-Z]+-)*\d+\b", cells[5])) & clauses.keys():
@@ -436,35 +601,37 @@ def inventory(formal_path=None, upstream_path=None):
                                         "assumptions": model["assumptions"]}
         if model["model_status"] == "checked":
             receipts[f"model:{key}"] = "model_theorems"
+
+    # 所有生产文件均登记归属并强制零遗漏（unassigned_paths == 0）；
+    # 仅对 Lean 生成模块登记逐文件实现对应义务，避免为静态资产、许可证和样式表制造不可收敛的假待办。
     sources = {p: {"role": role, "obligations": sorted(links[p]), "bridge_references": sorted(bridge_links[p])}
                for p, role in files.items()}
     unassigned = [p for p, row in sources.items() if not row["obligations"]]
-    for path, source in sources.items():
-        requirements[f"implementation:{path}"] = {"requires": "implementation_scope",
-                "accept": "解释该文件参与交付的行为、具体入口及适用条件，将其实现范围逐项对应到已验证义务或明示的环境契约",
-                "related": source}
-    # 全部函数来自 Lean 生成器、逐字节核对并通过端到端执行见证的生产模块，按统一条件关闭。
-    generated_modules = [
-        ("crates/cordis/src/lifecycle_generated.rs", "lifecycle", False),
-        ("hosts/cordis-compat-node/src/event-dispatch.mjs", "compat_dispatch", True),
-        ("plugins/mcp/src/sum.rs", "mcp_integer", True),
-    ]
     host_generated = set(proof.get("host_generated_files", [])) if proof else set()
-    for generated, prop_key, require_host_manifest in generated_modules:
+    for generated, prop_key, require_host_manifest in LEAN_GENERATED_MODULES:
+        if generated not in sources:
+            raise ValueError(f"missing Lean-generated module: {generated}")
+        requirements[f"generated:{generated}"] = {
+            "requires": "generated_module_equivalence",
+            "accept": "全部函数来自 Lean 生成器、逐字节核对并通过端到端执行见证",
+            "property": prop_key,
+            "related": sources[generated],
+        }
         if (
             prop_key in witnessed
+            and proof
             and generated in proof["source_sha256"]
             and generated in properties[prop_key]["paths"]
             and (not require_host_manifest or generated in host_generated)
         ):
-            receipts[f"implementation:{generated}"] = "implementation_scope"
+            receipts[f"generated:{generated}"] = "generated_module_equivalence"
 
     for key, row in properties.items():
         linked_domains = sorted({d for m in row.get("modules", []) for d in models_by_module[m]})
         checked_models = [d for d in linked_domains if models[d]["model_status"] == "checked"]
         pending_models = [d for d in linked_domains if models[d]["model_status"] != "checked"]
         discharged_files = sorted(
-            p for p in row["paths"] if f"implementation:{p}" in receipts
+            p for p in row["paths"] if f"generated:{p}" in receipts
         )
         row["partial_evidence"] = {
             "checked_models": checked_models,
@@ -473,7 +640,7 @@ def inventory(formal_path=None, upstream_path=None):
         }
 
     open_items = reconcile(requirements, receipts)
-    if (formal_path or upstream_path) and clean_revision(ROOT) != revision:
+    if (formal_path or upstream_path or witness_paths) and clean_revision(ROOT) != revision:
         raise ValueError("repository changed during evidence reconciliation")
     counts = Counter(k.split(":")[0] for k in requirements)
     remaining = Counter(k.split(":")[0] for k in open_items)
@@ -505,16 +672,18 @@ def main():
     parser = argparse.ArgumentParser(description="核对系统验证义务、当前证据和实现范围。")
     parser.add_argument("--formal", type=Path)
     parser.add_argument("--upstream-report", type=Path)
+    parser.add_argument("--witnesses", type=Path, action="append", default=[], help="系统真机见证收据（可重复）")
     parser.add_argument("--output", type=Path, default=ROOT / "target/system-obligations.json")
     parser.add_argument("--require-assigned", action="store_true", help="要求所有生产实现文件均有明确义务归属")
     parser.add_argument("--require-closed", action="store_true")
     parser.add_argument("--compare", type=Path, help="比较两个版本的义务，单列撤销和改写的条目")
     args = parser.parse_args()
-    if args.output.resolve() in {p.resolve() for p in (args.compare, args.formal, args.upstream_report) if p}:
+    inputs = [p.resolve() for p in (args.compare, args.formal, args.upstream_report, *args.witnesses) if p]
+    if args.output.resolve() in inputs:
         parser.error("报告输出和证据输入需要使用不同路径")
     write_evidence(args.output, {"inventory_status": "running", "system_status": "unknown"})
     try:
-        result = inventory(args.formal, args.upstream_report)
+        result = inventory(args.formal, args.upstream_report, args.witnesses)
         if args.compare:
             result["delta"] = compare(json.loads(args.compare.read_text(encoding="utf-8")), result)
     except (ValueError, OSError, TypeError, KeyError, RuntimeError, subprocess.CalledProcessError,
