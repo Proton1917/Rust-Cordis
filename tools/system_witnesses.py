@@ -27,6 +27,8 @@ def _digest_files(paths):
             digests[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
         elif path.is_dir():
             for child in sorted(path.rglob("*")):
+                if any(part in {"node_modules", "dist", "__pycache__", "target", ".lake"} for part in child.parts):
+                    continue
                 if child.is_file() and child.suffix in {".rs", ".py", ".ts", ".mjs", ".wit", ".toml"}:
                     digests[str(child.relative_to(ROOT))] = hashlib.sha256(child.read_bytes()).hexdigest()
     return digests
@@ -172,8 +174,8 @@ GROUPS = {
                 "queued_invoke_budget_is_updated_at_the_first_write",
             ]),
             ("rust", "cordis-up", "test", "rpc_ownership", [
-                "request_cancellation_releases_unsent_payloads_once",
-                "late_response_after_timeout_releases_received_payload",
+                "taking_received_value_preserves_imported_resource_lifetime",
+                "queued_notification_releases_value_before_waiting_and_cancels_its_commit",
             ]),
             ("rust", "cordis-routing", "lib", "cordis-routing", [
                 "directory::tests::outgoing_batch_cancellation_observes_first_positive_write",
