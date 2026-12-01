@@ -6,13 +6,12 @@
 
 use cordis_testkit::cleanup::TestGuard;
 use cordis_testkit::e2e::{
-    Core, build, exe_name, lib_name, python_executable, read_status, send_op, until, wait_active,
+    Core, build, exe_name, lib_name, python_executable, send_op, wait_active,
 };
 use serde_json::json;
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 fn build_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
@@ -154,7 +153,8 @@ fn secrets_grants_absent_key_forged_caller_permissions_and_reload() {
     // === 第一阶段（Unix）：0644 过宽权限密钥文件必须被 cordis-secrets 拒绝 ===
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use cordis_testkit::e2e::{read_status, until};
+        use std::{os::unix::fs::PermissionsExt, time::Duration};
 
         let bad_work = case.directory("secrets-perm-0644");
         fs::create_dir_all(bad_work.join("plugins")).unwrap();
