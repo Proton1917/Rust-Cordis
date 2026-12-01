@@ -1,7 +1,7 @@
 //! PP-1–PP-5: the public component boundary owns extension, replacement and cleanup.
 //!
-//! These are finite executions of the real kernel. The source certificate and
-//! arbitrary-trace theorems are checked separately by plugin_principle_probe.py.
+//! These are finite executions of the real kernel; `formal/PluginPrinciple.lean`
+//! is the corresponding design model.
 
 use cordis::{ComponentDef, Context, FiberState, Inject, Merge, Realm, ServiceKey};
 use cordis_testkit::TestExecutor;

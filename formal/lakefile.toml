@@ -1,6 +1,6 @@
 name = "cordis_semantics"
 version = "0.1.0"
-defaultTargets = ["Lifecycle", "Effects", "Admission", "Scopes", "DecisionProgram", "KernelRefinement", "Bindings", "Execution", "NativeOwnership", "Routing", "Protocol", "Persistence", "SdkProtocol", "Deployment", "Upstream", "KernelSemantics", "BindingGraph", "UpstreamSimulation", "Concurrency", "AsyncSemantics", "WireSemantics", "RequestSemantics", "CborSemantics", "StorageProgram", "StorageControlFlow", "DirectoryInitialization", "Architecture", "Composition", "RevertibleEffects", "ReactiveCoeffects", "PluginPrinciple", "CompatDispatch", "McpInteger", "WorkspaceGraph", "ManifestCompatibility", "Audit"]
+defaultTargets = ["Lifecycle", "Effects", "Admission", "Scopes", "DecisionProgram", "KernelRefinement", "Bindings", "Execution", "NativeOwnership", "Routing", "Protocol", "Persistence", "SdkProtocol", "Deployment", "Upstream", "KernelSemantics", "BindingGraph", "UpstreamSimulation", "Concurrency", "AsyncSemantics", "WireSemantics", "RequestSemantics", "CborSemantics", "StorageProgram", "StorageControlFlow", "Architecture", "Composition", "RevertibleEffects", "ReactiveCoeffects", "PluginPrinciple", "CompatDispatch", "McpInteger", "ManifestCompatibility"]
 
 [[lean_lib]]
 name = "Lifecycle"
@@ -78,9 +78,6 @@ name = "StorageProgram"
 name = "StorageControlFlow"
 
 [[lean_lib]]
-name = "DirectoryInitialization"
-
-[[lean_lib]]
 name = "Architecture"
 
 [[lean_lib]]
@@ -96,16 +93,10 @@ name = "ReactiveCoeffects"
 name = "PluginPrinciple"
 
 [[lean_lib]]
-name = "Audit"
-
-[[lean_lib]]
 name = "CompatDispatch"
 
 [[lean_lib]]
 name = "McpInteger"
-
-[[lean_lib]]
-name = "WorkspaceGraph"
 
 [[lean_lib]]
 name = "ManifestCompatibility"

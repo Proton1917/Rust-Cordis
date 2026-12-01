@@ -89,11 +89,10 @@ Realm 和闭包组件定义的身份由 `identity::allocate` 分配。它以原�
 
 ## 验证入口
 
-`formal/bridges/context-paradigm.json` 记录三个新增模型的源码、入口、命题和前提。`tools/plugin_principle_probe.py` 编译实际组件定义、通用装配及身份分配片段，检查受限源码结构与完整字段来源，并执行命名反例。`crates/cordis/tests/plugin_principle.rs` 在真实内核上验证插件替换、依赖等待、隔离和清理。
+Lean 模型是设计文档，源码不与之机械绑定。`crates/cordis/tests/plugin_principle.rs` 在真实内核上验证插件替换、依赖等待、隔离和清理。
 
 ```sh
-python3 tools/verify_semantics.py --evidence target/formal-semantics.json
-python3 -m unittest discover -s tools/tests -p test_verify_semantics.py -v
+python3 tools/verify_semantics.py
 cargo test --locked -p cordis --lib --tests
 cargo test --locked -p cordis-supervisor --lib --test manager
 cargo test --locked -p cordis-web-deployment --lib --tests

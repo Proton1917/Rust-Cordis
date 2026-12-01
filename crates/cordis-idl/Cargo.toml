@@ -16,7 +16,3 @@ serde.workspace = true
 serde_json = "=1.0.154"
 syn = { version = "=3.0.10", features = ["full"] }
 prettyplease = "=0.3.0"
-
-[[example]]
-name = "verification_surface"
-path = "../../formal/verification_surface.rs"

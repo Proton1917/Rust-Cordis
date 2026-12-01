@@ -5,207 +5,24 @@
 //! 以及 `cordis.manage@2.0::configure` 撤销授权后立即生效。
 
 use cordis_testkit::cleanup::TestGuard;
-use serde_json::{Value, json};
+use cordis_testkit::e2e::{
+    Core, build, exe_name, lib_name, python_executable, read_status, send_op, until, wait_active,
+};
+use serde_json::json;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-struct Running(Option<Child>);
-
-impl Running {
-    fn spawn(core_bin: &Path, work: &Path, label: &str) -> Self {
-        let stdout_log = fs::File::create(work.join(format!("core-{label}.stdout.log"))).unwrap();
-        let stderr_log = fs::File::create(work.join(format!("core-{label}.stderr.log"))).unwrap();
-        let child = Command::new(core_bin)
-            .current_dir(work)
-            .args(["run", "--config"])
-            .arg(work.join("cordis.toml"))
-            .stdin(Stdio::null())
-            .stdout(stdout_log)
-            .stderr(stderr_log)
-            .spawn()
-            .expect("启动 cordis 核心");
-        let expected_pid = child.id();
-        let mut running = Self(Some(child));
-        until(
-            "等待核心发布运行快照",
-            Duration::from_secs(30),
-            || {
-                if let Some(exit) = running.0.as_mut().unwrap().try_wait().unwrap() {
-                    panic!("核心提前退出 ({exit})，日志目录：{}", work.display());
-                }
-                let snap = read_status(work)?;
-                (snap["pid"] == expected_pid).then_some(())
-            },
-        );
-        running
-    }
-
-    fn shutdown_cleanly(&mut self, work: &Path) {
-        let child = self.0.as_mut().expect("核心进程仍在运行");
-        let pid = child.id();
-        #[cfg(unix)]
-        {
-            let status = Command::new("/bin/kill")
-                .args(["-TERM", &pid.to_string()])
-                .status()
-                .expect("向核心发送 SIGTERM");
-            assert!(status.success(), "发送 SIGTERM 失败：{status}");
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = pid;
-            let _ = child.kill();
-        }
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if let Some(exit) = child.try_wait().unwrap() {
-                self.0 = None;
-                assert!(
-                    exit.success(),
-                    "核心优雅退出失败 ({exit})，日志目录：{}",
-                    work.display()
-                );
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "等待核心优雅退出超时，日志目录：{}",
-                work.display()
-            );
-            thread::sleep(Duration::from_millis(25));
-        }
-    }
-
-    fn wait_exit_zero(&mut self, work: &Path) {
-        let child = self.0.as_mut().expect("核心进程仍在运行");
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if let Some(exit) = child.try_wait().unwrap() {
-                self.0 = None;
-                assert_eq!(
-                    exit.code(),
-                    Some(0),
-                    "shutdown 后核心应以状态码 0 退出，实际为 {exit}，日志目录：{}",
-                    work.display()
-                );
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "等待核心 shutdown 退出超时，日志目录：{}",
-                work.display()
-            );
-            thread::sleep(Duration::from_millis(25));
-        }
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if let Some(child) = &mut self.0
-            && child.try_wait().ok().flatten().is_none()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-fn exe_name(stem: &str) -> String {
-    format!("{stem}{}", std::env::consts::EXE_SUFFIX)
-}
-
-fn lib_name(stem: &str) -> String {
-    format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
-fn resolve_python() -> String {
-    let output = cordis_testkit::python::command()
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .expect("查询 Python 解释器");
-    assert!(
-        output.status.success(),
-        "查询 Python 失败：{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
 fn build_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
-    let _lock = cordis_testkit::build::shared_build_lock(root).unwrap();
-    let target_dir = cordis_testkit::build::shared_target_dir(root);
-    let output = Command::new(env!("CARGO"))
-        .current_dir(root)
-        .args([
-            "build",
-            "--locked",
-            "-p",
-            "cordis-runtime",
-            "-p",
-            "cordis-host",
-            "-p",
-            "cordis-secrets",
-            "--target-dir",
-        ])
-        .arg(&target_dir)
-        .output()
-        .expect("构建 secrets E2E 产物");
-    assert!(
-        output.status.success(),
-        "构建失败：\n{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let secrets_lib = lib_name("cordis_secrets");
-    cordis_testkit::build::snapshot_artifacts(
+    build(
+        root,
         guard,
         "secrets-e2e-bins",
-        "debug",
-        &["cordis", "cordis-host", &secrets_lib],
+        &["cordis-secrets"],
+        &[&lib_name("cordis_secrets")],
     )
-    .unwrap()
-}
-
-fn until<T>(description: &str, timeout: Duration, mut op: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(value) = op() {
-            return value;
-        }
-        assert!(Instant::now() < deadline, "超时：{description}");
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn read_status(work: &Path) -> Option<Value> {
-    fs::read(work.join("state/status.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-}
-
-fn wait_active(work: &Path, name: &str) {
-    until(
-        &format!("等待实例 {name} 激活"),
-        Duration::from_secs(30),
-        || {
-            let snap = read_status(work)?;
-            let inst = snap["instances"]
-                .as_array()?
-                .iter()
-                .find(|item| item["name"] == name)?;
-            (inst["state"] == "active").then_some(())
-        },
-    );
 }
 
 fn write_driver_plugin(dir: &Path, python_exe: &str, sdk_dir: &Path, work: &Path) {
@@ -321,28 +138,6 @@ run(
     fs::write(dir.join("main.py"), script).unwrap();
 }
 
-fn send_op(work: &Path, instance: &str, seq: u64, payload: Value) -> Value {
-    let cmd_dir = work.join("cmd").join(instance);
-    let res_dir = work.join("res").join(instance);
-    fs::create_dir_all(&cmd_dir).unwrap();
-    fs::create_dir_all(&res_dir).unwrap();
-    let file_name = format!("{seq:04}.json");
-    let cmd_path = cmd_dir.join(&file_name);
-    let tmp_path = cmd_dir.join(format!("{seq:04}.tmp"));
-    fs::write(&tmp_path, serde_json::to_vec(&payload).unwrap()).unwrap();
-    fs::rename(&tmp_path, &cmd_path).unwrap();
-    let res_path = res_dir.join(&file_name);
-    until(
-        &format!("等待 {instance} (#{seq}) 响应"),
-        Duration::from_secs(20),
-        || {
-            fs::read(&res_path)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        },
-    )
-}
-
 #[test]
 fn secrets_grants_absent_key_forged_caller_permissions_and_reload() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -351,7 +146,7 @@ fn secrets_grants_absent_key_forged_caller_permissions_and_reload() {
         .unwrap();
     let case = TestGuard::for_package(Path::new(env!("CARGO_MANIFEST_DIR")), "secrets-e2e");
     let bins = build_artifacts(&root, &case);
-    let python_exe = resolve_python();
+    let python_exe = python_executable();
     let sdk_dir = root.join("sdks/python").canonicalize().unwrap();
     let core_bin = bins.join(exe_name("cordis"));
     let secrets_lib = lib_name("cordis_secrets");
@@ -389,7 +184,7 @@ fn secrets_grants_absent_key_forged_caller_permissions_and_reload() {
         );
         fs::write(bad_work.join("cordis.toml"), bad_toml).unwrap();
 
-        let mut bad_run = Running::spawn(&core_bin, &bad_work, "perm-0644");
+        let mut bad_run = Core::spawn(&core_bin, &bad_work, "core-perm-0644");
         let failed_snap = until(
             "等待 0644 权限密钥文件导致 secrets 实例失败",
             Duration::from_secs(30),
@@ -407,7 +202,7 @@ fn secrets_grants_absent_key_forged_caller_permissions_and_reload() {
             serialized.contains("0644"),
             "0644 权限拒收诊断应包含实际权限 0644：{failed_snap}"
         );
-        bad_run.shutdown_cleanly(&bad_work);
+        bad_run.terminate();
     }
 
     // === 第二阶段：0600 密钥文件 + 双调用方授权隔离 + 缺失键区分 + 伪造拦截 + 动态撤销 ===
@@ -469,7 +264,7 @@ fn secrets_grants_absent_key_forged_caller_permissions_and_reload() {
     );
     fs::write(work.join("cordis.toml"), cordis_toml).unwrap();
 
-    let mut running = Running::spawn(&core_bin, &work, "grants");
+    let mut running = Core::spawn(&core_bin, &work, "core-grants");
     wait_active(&work, "secrets");
     wait_active(&work, "reader-a");
     wait_active(&work, "reader-b");
@@ -617,7 +412,7 @@ fn secrets_grants_absent_key_forged_caller_permissions_and_reload() {
     // 优雅关闭核心
     let shutdown = send_op(&work, "admin", next_admin(), json!({ "op": "shutdown" }));
     assert_eq!(shutdown["ok"], true, "shutdown 调用失败：{shutdown}");
-    running.wait_exit_zero(&work);
+    running.wait_exit();
 
     // 确认密钥明文未泄漏到核心状态快照或日志
     for path in [
@@ -637,16 +432,5 @@ fn secrets_grants_absent_key_forged_caller_permissions_and_reload() {
         }
     }
 
-    println!(
-        "CORDIS_WITNESS\t{}",
-        json!({
-            "witness": "secrets_authority",
-            "perm_0644_rejected": true,
-            "absent_key_none": true,
-            "unauthorized_code_9": true,
-            "forged_caller_blocked": true,
-            "revoke_effective": true
-        })
-    );
     case.success();
 }

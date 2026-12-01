@@ -12,51 +12,15 @@ use cordis_supervisor::{
     manager::{GroupSpec, InstanceSpec, Manager, ManagerOptions, RestartPolicy},
 };
 use cordis_testkit::cleanup::TestGuard;
+use cordis_testkit::e2e::{Core, build, exe_name, lib_name, python_executable};
 use cordis_up::Value as CborValue;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
     sync::Arc,
     time::{Duration, Instant},
 };
-
-struct Running(Option<Child>);
-
-impl Running {
-    fn finish(&mut self, work: &Path) {
-        let mut child = self.0.take().expect("核心进程句柄");
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                assert!(
-                    status.success(),
-                    "cordis 退出异常：{status}\nstderr:\n{}",
-                    fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
-                );
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "等待 cordis 有序退出超时\nstderr:\n{}",
-                fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
-            );
-            std::thread::sleep(Duration::from_millis(25));
-        }
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if let Some(child) = &mut self.0
-            && child.try_wait().ok().flatten().is_none()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
 
 struct Executor(Instant);
 
@@ -75,67 +39,14 @@ impl Clock for Executor {
     }
 }
 
-fn exe_name(stem: &str) -> String {
-    format!("{stem}{}", std::env::consts::EXE_SUFFIX)
-}
-
-fn lib_name(stem: &str) -> String {
-    format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
-fn resolve_python() -> String {
-    let output = cordis_testkit::python::command()
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .expect("查询 Python 解释器");
-    assert!(
-        output.status.success(),
-        "查询 Python 失败：{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
 fn build_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
-    let _lock = cordis_testkit::build::shared_build_lock(root).unwrap();
-    let target_dir = cordis_testkit::build::shared_target_dir(root);
-    let output = Command::new(env!("CARGO"))
-        .current_dir(root)
-        .args([
-            "build",
-            "--locked",
-            "-p",
-            "cordis-runtime",
-            "-p",
-            "cordis-host",
-            "-p",
-            "kv-mem",
-            "-p",
-            "kv-file",
-            "--target-dir",
-        ])
-        .arg(&target_dir)
-        .output()
-        .expect("构建 KV events/freeze E2E 产物");
-    assert!(
-        output.status.success(),
-        "构建失败：\n{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let kv_mem_lib = lib_name("kv_mem");
-    let kv_file_lib = lib_name("kv_file");
-    cordis_testkit::build::snapshot_artifacts(
+    build(
+        root,
         guard,
         "kv-events-freeze-bins",
-        "debug",
-        &["cordis", "cordis-host", &kv_mem_lib, &kv_file_lib],
+        &["kv-mem", "kv-file"],
+        &[&lib_name("kv_mem"), &lib_name("kv_file")],
     )
-    .unwrap()
 }
 
 fn write_py_subscriber(dir: &Path, name: &str, python_exe: &str, sdk_dir: &Path, log_file: &Path) {
@@ -225,7 +136,7 @@ async fn kv_changed_event_and_freeze_rejection_follow_realm_and_lifecycle() {
     fs::create_dir_all(part_a.join("plugins")).unwrap();
 
     let bins = build_artifacts(&root, &case);
-    let python_exe = resolve_python();
+    let python_exe = python_executable();
     let sdk_dir = root.join("sdks/python").canonicalize().unwrap();
 
     let kv_file_lib = lib_name("kv_file");
@@ -419,27 +330,11 @@ run(
     fs::write(part_a.join("cordis.toml"), cordis_toml).unwrap();
 
     let core_bin = bins.join(exe_name("cordis"));
-    let stdout_log = fs::File::create(part_a.join("core.stdout.log")).unwrap();
-    let stderr_log = fs::File::create(part_a.join("core.stderr.log")).unwrap();
-    let mut running = Running(Some(
-        Command::new(&core_bin)
-            .current_dir(&part_a)
-            .arg("run")
-            .stdin(Stdio::null())
-            .stdout(stdout_log)
-            .stderr(stderr_log)
-            .spawn()
-            .expect("启动 cordis 核心（Part A）"),
-    ));
+    let mut running = Core::start(&core_bin, &part_a, "core");
 
     let deadline = Instant::now() + Duration::from_secs(30);
     while !part_a_report.is_file() {
-        if let Some(status) = running.0.as_mut().unwrap().try_wait().unwrap() {
-            panic!(
-                "Part A cordis 提前退出：{status}\nstderr:\n{}",
-                fs::read_to_string(part_a.join("core.stderr.log")).unwrap_or_default()
-            );
-        }
+        running.ensure_alive();
         assert!(
             Instant::now() < deadline,
             "等待 Part A 报告超时\nstderr:\n{}",
@@ -447,7 +342,7 @@ run(
         );
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
-    running.finish(&part_a);
+    running.wait_exit();
 
     let report_a: Value = serde_json::from_slice(&fs::read(&part_a_report).unwrap()).unwrap();
     assert_eq!(report_a["alpha_ok"], true, "{report_a}");
@@ -670,15 +565,5 @@ run(
         "隔离域订阅方不应收到默认域的 kv.changed@1.0：{cross_realm_received:?}"
     );
 
-    let witness = json!({
-        "witness": "kv_events_freeze",
-        "same_realm_received": same_realm_received,
-        "part_a_same_realm_received": part_a_same_keys,
-        "disposable_received": disposable_keys,
-        "cross_realm_received": cross_realm_received,
-        "freeze_error_code": freeze_err.code,
-        "freeze_emitted_event": freeze_emitted_event,
-    });
-    println!("CORDIS_WITNESS\t{witness}");
     case.success();
 }

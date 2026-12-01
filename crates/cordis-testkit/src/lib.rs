@@ -4,6 +4,7 @@ pub mod build;
 #[path = "../../../tools/build_paths.rs"]
 pub mod build_paths;
 pub mod cleanup;
+pub mod e2e;
 pub mod python;
 
 use cordis::{Clock, Spawn, Task};

@@ -34,7 +34,7 @@
 
 Lean 模型给出正常结算与拒绝在提前撤销前后的四组动作。验证器用 Node 的严格拒绝模式运行同样的输入，比较通知、清理时机，并检查另一个插件仍能响应服务调用。[Lean 模型](../formal/Effects.lean) · [Node 对照程序](../formal/compat_effect_probe.mjs)
 
-宿主从生成模块取得事件派发方法。任意有限登记序列的顺序和撤销规则、单次延续、并行结算顺序由 Lean 定理给出。验证器比较生成源码，并用四组实际调用核对这些方法在公开上下文中的行为。带末端函数的 `waterfall` 由每层调用 `next()` 进入下一层，`next(...values)` 可以显式更新后续参数。[定理与实现前提](../formal/bridges/host-contracts.json) · [宿主观测程序](../formal/compat_event_probe.mjs)
+宿主从生成模块取得事件派发方法。任意有限登记序列的顺序和撤销规则、单次延续、并行结算顺序由 Lean 定理给出。验证器比较生成源码，并用四组实际调用核对这些方法在公开上下文中的行为。带末端函数的 `waterfall` 由每层调用 `next()` 进入下一层，`next(...values)` 可以显式更新后续参数。[Lean 模型](../formal/CompatDispatch.lean) · [宿主观测程序](../formal/compat_event_probe.mjs)
 
 - [tests/compat-node/compat-semantics.test.mjs](../tests/compat-node/compat-semantics.test.mjs)：测 `Context`、`Service`、逆序清理、同步 `waterfall next()`、隔离/拦截和解耦工具注册表模块。
 - [tests/compat-node/e2e-cross-language.mjs](../tests/compat-node/e2e-cross-language.mjs)：拉起真实 `cordis` 核心，实测 3 个原版 JS 插件的生命周期与撤回清理，以及 Rust `kv-mem` + Python + 原版 JS 三向互调和热替换后 JS 自动重连。

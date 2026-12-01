@@ -5,8 +5,8 @@ Dependency edges assembled by Manager::select_instances, before the already
 proved worklist traversal. Interface keys include the major version. Provider
 facts come from the current component or its incoming replacement; committed
 bindings are distinguished from unresolved injections. All lists are arbitrary
-finite snapshots. Object extraction under the catalog/context locks is a
-separate source boundary, recorded by the executable bridge.
+finite snapshots. Object extraction under the catalog/context locks is outside
+this model.
 -/
 
 namespace Cordis.BindingGraph

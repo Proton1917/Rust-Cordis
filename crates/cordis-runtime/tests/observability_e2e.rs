@@ -3,108 +3,22 @@
 //! 以及通过 `cordis.manage@2.0::remove("console-log")` 移除后订阅效应被撤回、不再输出日志。
 
 use cordis_testkit::cleanup::TestGuard;
-use serde_json::{Value, json};
+use cordis_testkit::e2e::{Core, build, exe_name, lib_name, python_executable};
+use serde_json::Value;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
-struct Running(Option<Child>);
-
-impl Running {
-    fn finish(&mut self, work: &Path) {
-        let mut child = self.0.take().expect("核心进程句柄");
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                assert!(
-                    status.success(),
-                    "cordis 退出异常：{status}\nstderr:\n{}",
-                    fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
-                );
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "等待 cordis 有序退出超时\nstderr:\n{}",
-                fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
-            );
-            std::thread::sleep(Duration::from_millis(25));
-        }
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if let Some(child) = &mut self.0
-            && child.try_wait().ok().flatten().is_none()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-fn exe_name(stem: &str) -> String {
-    format!("{stem}{}", std::env::consts::EXE_SUFFIX)
-}
-
-fn lib_name(stem: &str) -> String {
-    format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
-fn resolve_python() -> String {
-    let output = cordis_testkit::python::command()
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .expect("查询 Python 解释器");
-    assert!(
-        output.status.success(),
-        "查询 Python 失败：{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
 fn build_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
-    let _lock = cordis_testkit::build::shared_build_lock(root).unwrap();
-    let target_dir = cordis_testkit::build::shared_target_dir(root);
-    let output = Command::new(env!("CARGO"))
-        .current_dir(root)
-        .args([
-            "build",
-            "--locked",
-            "-p",
-            "cordis-runtime",
-            "-p",
-            "cordis-host",
-            "-p",
-            "console-log",
-            "--target-dir",
-        ])
-        .arg(&target_dir)
-        .output()
-        .expect("构建 observability E2E 产物");
-    assert!(
-        output.status.success(),
-        "构建失败：\n{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let console_lib = lib_name("console_log");
-    cordis_testkit::build::snapshot_artifacts(
+    build(
+        root,
         guard,
         "observability-bins",
-        "debug",
-        &["cordis", "cordis-host", &console_lib],
+        &["console-log"],
+        &[&lib_name("console_log")],
     )
-    .unwrap()
 }
 
 #[tokio::test]
@@ -118,7 +32,7 @@ async fn console_log_filters_formats_isolates_stderr_and_stops_after_removal() {
     fs::create_dir_all(work.join("plugins")).unwrap();
 
     let bins = build_artifacts(&root, &case);
-    let python_exe = resolve_python();
+    let python_exe = python_executable();
     let sdk_dir = root.join("sdks/python").canonicalize().unwrap();
 
     let console_lib = lib_name("console_log");
@@ -308,28 +222,12 @@ run(
     let core_bin = bins.join(exe_name("cordis"));
     let stdout_log_path = work.join("core.stdout.log");
     let stderr_log_path = work.join("core.stderr.log");
-    let stdout_log = fs::File::create(&stdout_log_path).unwrap();
-    let stderr_log = fs::File::create(&stderr_log_path).unwrap();
-    let mut running = Running(Some(
-        Command::new(&core_bin)
-            .current_dir(&work)
-            .arg("run")
-            .stdin(Stdio::null())
-            .stdout(stdout_log)
-            .stderr(stderr_log)
-            .spawn()
-            .expect("启动 cordis 核心"),
-    ));
+    let mut running = Core::start(&core_bin, &work, "core");
 
     // 等待第一批日志发出并真正落入 core.stderr.log 后再触发移除 console-log。
     let batch1_deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        if let Some(status) = running.0.as_mut().unwrap().try_wait().unwrap() {
-            panic!(
-                "cordis 在第一批日志确认前退出：{status}\nstderr:\n{}",
-                fs::read_to_string(&stderr_log_path).unwrap_or_default()
-            );
-        }
+        running.ensure_alive();
         let stderr_now = fs::read_to_string(&stderr_log_path).unwrap_or_default();
         if batch1_marker.is_file()
             && stderr_now.contains("OBSERVED_WARN_SENTINEL")
@@ -350,12 +248,7 @@ run(
 
     let report_deadline = Instant::now() + Duration::from_secs(30);
     while !report_path.is_file() {
-        if let Some(status) = running.0.as_mut().unwrap().try_wait().unwrap() {
-            panic!(
-                "cordis 在报告生成前退出：{status}\nstderr:\n{}",
-                fs::read_to_string(&stderr_log_path).unwrap_or_default()
-            );
-        }
+        running.ensure_alive();
         assert!(
             Instant::now() < report_deadline,
             "等待 observability 报告超时\nstderr:\n{}",
@@ -364,7 +257,7 @@ run(
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
 
-    running.finish(&work);
+    running.wait_exit();
 
     let report: Value = serde_json::from_slice(&fs::read(&report_path).unwrap()).unwrap();
     let stdout_text = fs::read_to_string(&stdout_log_path).unwrap();
@@ -427,12 +320,5 @@ run(
         "移除 console-log 后不应再收到后续日志：\n{stderr_text}"
     );
 
-    let witness = json!({
-        "witness": "observability",
-        "filtered_out": filtered_out,
-        "multiline_observed": multiline_observed,
-        "after_remove_silent": after_remove_silent,
-    });
-    println!("CORDIS_WITNESS\t{witness}");
     case.success();
 }

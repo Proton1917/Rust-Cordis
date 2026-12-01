@@ -404,7 +404,6 @@ run("swapper", [Component(name="swapper", inject={{"cordis.manage@2.0": True}}, 
         provider: String,
     }
     let cases: Vec<SumCase> = serde_json::from_str(include_str!("sum-cases.json")).unwrap();
-    let mut observed = Vec::new();
     for case in cases {
         let (status, bytes) = mcp_post_body(&mcp_addr, case.request.into_bytes()).await;
         assert_eq!(status, StatusCode::OK);
@@ -424,9 +423,7 @@ run("swapper", [Component(name="swapper", inject={{"cordis.manage@2.0": True}}, 
             }
         };
         assert_eq!(actual, case.sum, "请求 {}", case.id);
-        observed.push(json!({"id": case.id, "sum": actual}));
     }
-    println!("CORDIS_MCP_SUM\t{}", json!(observed));
 
     let py_v1_call = mcp_rpc(
         &mcp_addr,
@@ -540,7 +537,6 @@ run("swapper", [Component(name="swapper", inject={{"cordis.manage@2.0": True}}, 
         ]
     );
 
-    println!("CORDIS_MCP_REPLACEMENT\t{evidence}");
     drop(running);
     case.success();
 }

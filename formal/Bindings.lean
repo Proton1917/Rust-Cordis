@@ -3,8 +3,7 @@ import KernelRefinement
 /-!
 Ordered dependency resolution, committed service lookup, optimistic refresh
 validation, and consumer retention. Function values stand for locked finite
-tables; identifiers preserve equality. The compiled bridge checks the source
-functions against executable cases, while the theorems quantify over arbitrary
+tables; identifiers preserve equality. The theorems quantify over arbitrary
 lists and table contents.
 -/
 

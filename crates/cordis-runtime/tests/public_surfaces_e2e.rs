@@ -3,6 +3,7 @@
 //! 校验 Python SDK 可导入性与 `__all__`、TypeScript SDK / Web SDK 导出符号，
 //! 并验证 `cordis-sdk --no-default-features`（关闭 `tokio`）公开特性面可无错误编译。
 
+use cordis_testkit::e2e::{exe_name, run_checked};
 use cordis_testkit::{
     build::{shared_build_lock, shared_target_dir, snapshot_artifacts},
     cleanup::TestGuard,
@@ -13,31 +14,11 @@ use std::{
     process::Command,
 };
 
-fn exe_name(stem: &str) -> String {
-    format!("{stem}{}", std::env::consts::EXE_SUFFIX)
-}
-
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
         .expect("解析工作区根目录")
-}
-
-fn run_checked(command: &mut Command, log_path: &Path) -> String {
-    let output = command
-        .output()
-        .unwrap_or_else(|err| panic!("执行命令失败 {command:?}: {err}"));
-    let mut combined = output.stdout.clone();
-    combined.extend_from_slice(&output.stderr);
-    fs::write(log_path, &combined).unwrap();
-    assert!(
-        output.status.success(),
-        "命令退出失败 {command:?} ({})\n{}",
-        output.status,
-        String::from_utf8_lossy(&combined)
-    );
-    String::from_utf8(output.stdout).expect("UTF-8 命令输出")
 }
 
 fn build_cli_binaries(root: &Path, guard: &TestGuard, log_dir: &Path) -> PathBuf {
@@ -257,8 +238,5 @@ fn public_surfaces_cli_sdks_and_abi_match_declarations() {
         );
     }
 
-    println!(
-        "CORDIS_WITNESS\t{{\"witness\":\"public_surfaces\",\"cli_ok\":true,\"sdks_ok\":true,\"abi_and_features_ok\":true}}"
-    );
     case.success();
 }
