@@ -87,36 +87,3 @@ jobs:
         run: |
           node tests/compat-node/e2e-cross-language.mjs
           ${{ matrix.python }} examples/ecosystem-showcase/run_showcase.py
-      - name: Build path-remapped release package and verify zero privacy leaks
-        run: ${{ matrix.python }} tools/release.py ci-check --target ${{ matrix.target }}
-      - name: Smoke test installed release binaries via installer script (Unix)
-        if: matrix.os != 'windows-latest'
-        run: |
-          set -euo pipefail
-          STAGE="$RUNNER_TEMP/cordis-install-test"
-          sh scripts/install.sh --version ci-check --dir "$STAGE/dist" --base-url "file://$PWD/target/releases/ci-check/${{ matrix.target }}" --no-modify-path
-          export PATH="$STAGE/dist/bin:$PATH"
-          python3 tools/release/smoke.py "$STAGE/dist"
-          cordis new "$STAGE/sample" --sdk-path "$PWD/crates/cordis-sdk"
-          cordis new-plugin hello --rust --project "$STAGE/sample"
-      - name: Smoke test installed release binaries via installer script (Windows)
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          $stage = Join-Path $env:RUNNER_TEMP "cordis-install-test"
-          $relDir = (Resolve-Path "target/releases/ci-check/${{ matrix.target }}").Path
-          $fileUrl = ([Uri]$relDir).AbsoluteUri
-          & scripts/install.ps1 -Version ci-check -InstallDir (Join-Path $stage "dist") -BaseUrl $fileUrl -NoModifyPath
-          $env:PATH = "$(Join-Path $stage 'dist\bin');$env:PATH"
-          python tools/release/smoke.py (Join-Path $stage "dist")
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cordis.exe new (Join-Path $stage "sample") --sdk-path (Resolve-Path "crates/cordis-sdk").Path
-          cordis.exe new-plugin hello --rust --project (Join-Path $stage "sample")
-      - name: Preserve smoke-tested release candidate
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: candidate-${{ matrix.target }}
-          path: |
-            target/releases/ci-check/${{ matrix.target }}/cordis-ci-check-*
-            target/releases/ci-check/${{ matrix.target }}/evidence/package.json
-          if-no-files-found: error

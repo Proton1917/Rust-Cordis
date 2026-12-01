@@ -964,9 +964,9 @@ log-provenance.json[TQ4S]: F:记录纳入性能资料的日志、规范化处理
 summary.json[TQ5T]: F:汇总 Rust 用例、跨语言契约、静态检查及验证平台约束 | R:code:docs/measurements/runtime-efficiency.md,code:docs/measurements/runtime-efficiency/validation/language-contracts.json | A:rust,languages,clippy | S:Linux 上的 macOS 专属 watch 用例选中零项；计时入口单独运行
 
 ===/<repository>/.github/workflows/===
-ci-cross-platform.yml[TQ6S]: F:在三平台构建、运行工作区与多语言回归，并从安装后的发行包读取 HTTP 首页 | R:code:tools/release.py,code:tools/release/smoke.py,code:scripts/install.sh,code:scripts/install.ps1 | A:verify | S:各平台上传本作业实际安装及启动过的归档，脚手架另用同一次安装的开发工具执行；Rust 依赖编译缓存只在 main 上保存，PR 只读取
+ci-cross-platform.yml[TQ6T]: F:在三平台执行格式、Clippy、工作区单测、进程树测试及 SDK、JS 兼容与生态示例回归 | R:code:sdks/typescript/build.mjs,code:examples/ecosystem-showcase/run_showcase.py,code:.github/workflows/release.yml | A:verify | S:发行包打包、隐私扫描和安装冒烟只在发版工作流执行；Rust 依赖编译缓存只在 main 上保存，PR 只读取
 conformance.yml[TQ6S]: F:构建 Lean 模型并核对生成文件，执行内核、协议、SDK、上游一致性矩阵、端到端与集成测试及格式和 Clippy 检查 | R:code:tools/verify_semantics.py,code:tools/conformance_run.py,code:crates/cordis-testkit/src/e2e.rs | A:conformance,macos | S:Linux 作业固定上游修订并上传一致性报告；Python SDK 依赖在 SDK 测试前安装；非端到端目标按具名用例筛选；Rust 编译缓存只在 main 上保存
-release.yml[OV6S]: F:响应标签与手动触发构建三端发行包、校验公开 SDK 打包并聚合 SHA256SUMS 发布 GitHub Release | R:code:tools/release.py,code:Cargo.toml | A:build,verify-sdks,publish | S:采用静态 bash 默认 shell，公开 Rust SDK 单次多包干跑打包，仅标签推送创建正式 Release
+release.yml[OV6S]: F:响应标签与手动触发构建三端发行包，经安装脚本安装后冒烟测试，校验公开 SDK 打包并聚合 SHA256SUMS 发布 GitHub Release | R:code:tools/release.py,code:tools/release/smoke.py,code:scripts/install.sh,code:scripts/install.ps1,code:Cargo.toml | A:build,verify-sdks,publish | S:release.py 同时完成架构与隐私扫描；手动触发可作发版前演练，仅标签推送创建正式 Release；公开 Rust SDK 单次多包干跑打包
 runtime-ownership.yml[TQ6T]: F:执行运行时库测试及真实进程的离线所有权回归并发布日志 | R:code:tools/conformance_run.py,code:crates/cordis-runtime/src/runtime.rs | A:ownership | S:检查五项具名离线用例均实际通过，空库测试清单视为证据失败；Rust 编译缓存只在 main 上保存
 
 ===/<repository>/crates/cordis-artifact/===
