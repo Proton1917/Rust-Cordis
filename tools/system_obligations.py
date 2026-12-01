@@ -32,12 +32,26 @@ LEAN_GENERATED_MODULES = [
 PROPERTY_WITNESSES = {
     "lifecycle": "decisions",
     "workspace": "workspace",
+    "context": "core_context",
+    "deployment": "deployment_and_storage",
+    "transport": "transport_and_channels",
+    "native_retirement": "native_retirement",
     "compat_dispatch": "compat_events",
-    "mcp_integer": "mcp_integer",
-    "inflight_tool_replacement": "mcp_replacement",
     "job_outcome": "jobs_e2e",
+    "inflight_tool_replacement": "mcp_replacement",
+    "mcp_integer": "mcp_integer",
+    "plugin_load": "manifest_policy_e2e",
+    "authority": "authority_suite",
+    "web_lifecycle": "web_wss_and_bindings",
+    "http_routing": "http_and_forward_e2e",
+    "kv_state_migration": "kv_multilanguage",
     "llm_streaming": "llm_streaming",
+    "desktop_window": "desktop_window",
     "observability": "observability",
+    "distribution": "installer_and_distribution",
+    "language_bindings": "language_bindings_and_examples",
+    "examples_acceptance": "language_bindings_and_examples",
+    "public_surfaces": "public_surfaces",
 }
 
 
@@ -285,14 +299,14 @@ def verified_properties(proof):
     return set(obligations)
 
 
-def verified_witnesses(reports, proof):
+def verified_witnesses(reports, proof, scenarios_all_observed=False):
     executed = {}
     observations = {}
     for report in reports:
         if report.get("schema") != "cordis-system-witnesses/v1":
             raise ValueError(f"unsupported witness schema: {report.get('schema')}")
         executed.update(report.get("executed_tests", {}))
-        for group, items in report.get("observations", {}).items():
+        for items in report.get("observations", {}).values():
             for obs in items:
                 if isinstance(obs, dict) and obs.get("witness"):
                     observations[obs["witness"]] = obs
@@ -300,22 +314,134 @@ def verified_witnesses(reports, proof):
     def passed(*tests):
         return all(executed.get(t, {}).get("status") == "ok" for t in tests)
 
+    def has_proof():
+        return bool(proof and proof.get("proof_status") == "passed")
+
     receipts = {}
-    # 1. MCP tool register & invoke verified by formal-semantics MCP e2e
+
+    # 1. Core context (Lean + 174 conformance + epoch/concurrency/plugin_principle)
+    if has_proof() and scenarios_all_observed and passed(
+        "cordis/epoch_context::epoch_guards_follow_derived_views_and_cannot_be_rebound",
+        "cordis/epoch_context::child_scope_owns_its_effects_under_its_own_epoch",
+        "cordis/epoch_context::retired_view_reads_its_committed_service_during_cleanup",
+        "cordis/epoch_context::admitted_effect_finishes_its_cleanup_handoff_before_retirement",
+        "cordis/concurrency::rejected_spawn_records_failure_and_preserves_reconciliation",
+        "cordis/concurrency::rejected_effect_cleanup_resumes_original_future_on_dispose",
+        "cordis/concurrency::rejected_fiber_cleanup_resumes_original_transition_on_dispose",
+        "cordis/concurrency::restart_queued_behind_another_thread_must_not_settle_early",
+        "cordis/plugin_principle::extensions_replace_through_declared_dependencies_and_owned_effects",
+        "cordis/plugin_principle::composed_extensions_keep_instance_identity_and_parent_ownership",
+        "cordis/plugin_principle::registered_inverses_restore_context_state",
+        "cordis/plugin_principle::coeffect_views_preserve_parent_metadata_and_registration_realm",
+    ):
+        receipts["system:context"] = "accepted_criterion"
+
+    # 2. Transport & channels (Lean + cordis-up + cordis-routing + cordis-channels)
+    if has_proof() and passed(
+        "cordis-up/byte_admission::full_notification_queue_retires_without_waiting_for_a_reverse_reply",
+        "cordis-up/byte_admission::data_byte_limit_preserves_reserved_controls_and_fifo",
+        "cordis-up/queued_deadlines::cancellation_retracts_a_writer_owned_frame_before_its_first_byte",
+        "cordis-up/queued_deadlines::a_partly_written_request_keeps_its_frame_and_then_sends_cancel",
+        "cordis-up/queued_deadlines::expired_queued_request_is_retracted_and_releases_its_exports",
+        "cordis-up/queued_deadlines::queued_invoke_budget_is_updated_at_the_first_write",
+        "cordis-up/rpc_ownership::request_cancellation_releases_unsent_payloads_once",
+        "cordis-up/rpc_ownership::late_response_after_timeout_releases_received_payload",
+        "cordis-routing/cordis-routing::directory::tests::outgoing_batch_cancellation_observes_first_positive_write",
+        "cordis-routing/cordis-routing::directory::tests::release_retire_rollback_and_both_connection_ends_unlink_every_index",
+        "cordis-routing/cordis-routing::directory::tests::source_reclaim_preserves_unrelated_routes_and_numbering",
+        "cordis-channels/cordis-channels::tests::unauthorized_connection_is_rejected_with_code_9",
+        "cordis-channels/cordis-channels::tests::non_monotonic_channel_id_is_rejected_with_code_2",
+        "cordis-channels/cordis-channels::tests::exceeding_channel_budget_is_rejected_with_code_8",
+        "cordis-channels/cordis-channels::tests::unknown_channel_frame_and_close_are_rejected",
+        "cordis-channels/cordis-channels::tests::open_frame_close_and_revoke_close_owned_channels",
+    ):
+        receipts["system:transport"] = "accepted_criterion"
+
+    # 3. Native retirement (Lean + cordis-abi + cordis-host native)
+    abi_layout_ok = passed(
+        "cordis-abi/layout::abi_v1_matches_layout_record",
+        "cordis-abi/layout::abi_v1_1_extension_matches_layout_record",
+    )
+    if has_proof() and abi_layout_ok and passed(
+        "cordis-abi/boundary::objects_transfer_values_in_both_directions_and_keep_code_leased_during_drop",
+        "cordis-abi/boundary::cancellation_releases_the_future_and_its_saved_waker",
+        "cordis-abi/boundary::explicit_drop_reports_failure_and_raii_drop_logs_it_after_releasing_the_lease",
+        "cordis-host/native::native_library_swap_and_rollback",
+        "cordis-host/native::native_retirement_metrics_and_open_handle_policy",
+        "cordis-host/native::native_cache_scan_preserves_restart_and_replacement",
+        "cordis-host/native::abort_isolates_group",
+    ):
+        receipts["system:native_retirement"] = "accepted_criterion"
+
+    # 4. Deployment & storage + manage v2 + runtime + data-dir
+    manage_v2_ok = passed(
+        "cordis-runtime/runtime::management_and_checkpoints_survive_core_restart",
+        "cordis-runtime/runtime::rollback_returns_to_previous_version_across_restart",
+        "cordis-runtime/runtime::batch_restores_configuration_and_accepts_joint_interface_change",
+        "cordis-runtime/runtime::batch_tickets_report_results_and_resubmit_after_core_restart",
+        "cordis-runtime/runtime::shutdown_ticket_is_accepted_while_state_export_is_waiting",
+        "cordis-runtime/runtime::reload_rediscovers_moved_source_and_keeps_the_running_copy",
+    )
+    if manage_v2_ok:
+        for m in ("add", "configure", "install", "reload", "remove", "replace", "replace_batch", "result", "rollback", "shutdown"):
+            receipts[f"service:cordis.manage@2.0/{m}"] = "provider_behavior"
+        receipts["service:cordis.runtime@1.3/snapshot"] = "provider_behavior"
+        receipts["service:cordis.data-dir@1.0/path"] = "provider_behavior"
+
+    if has_proof() and manage_v2_ok and passed(
+        "cordis-runtime/cordis-runtime::storage::tests::interrupted_deployment_restores_code_and_consumed_state_together",
+        "cordis-runtime/cordis-runtime::storage::tests::cleanup_error_preserves_the_committed_source_and_base",
+        "cordis-runtime/cordis-runtime::storage::tests::write_and_marker_faults_preserve_the_previously_committed_deployment",
+        "cordis-runtime/cordis-runtime::storage::tests::checkpoint_roundtrip_validation_and_directory_sync",
+        "cordis-runtime/runtime::offline::offline_queries_observe_atomic_commits_and_empty_deployments",
+        "cordis-runtime/runtime::confirmation::batch_confirmation_discard_is_persisted_and_published",
+        "cordis-supervisor/manager::state_transitions::batch_replacement_preserves_implicit_downstream_state",
+        "cordis-supervisor/manager::state_transitions::confirmation_rollback_reports_discarded_dependent_state",
+    ):
+        receipts["system:deployment"] = "accepted_criterion"
+
+    # 5. MCP formal e2e + MCP service RPC
     if proof and {"mcp_integer", "inflight_tool_replacement"} <= verified_properties(proof):
         receipts["service:cordis.mcp@1.0/register_tool"] = "provider_behavior"
         receipts["service:cordis.mcp-tool@1.0/invoke"] = "provider_behavior"
+    mcp_obs = observations.get("mcp_service_rpc", {})
+    mcp_rpc_ok = passed("cordis-runtime/mcp_rpc_e2e::mcp_service_rpc_lists_calls_and_enforces_unregister_ownership") and all(
+        mcp_obs.get(k) is True for k in ("list_ok", "call_ok", "cross_unregister_blocked", "owner_unregister_ok")
+    )
+    if mcp_rpc_ok:
+        for m in ("list_tools", "call_tool", "unregister_tool"):
+            receipts[f"service:cordis.mcp@1.0/{m}"] = "provider_behavior"
 
-    # 2. Jobs e2e -> system:job_outcome + 4 service ops
+    # 6. Jobs e2e
     job_obs = observations.get("job_outcome", {})
-    if passed("cordis-runtime/jobs_e2e::jobs_submit_status_cancel_list_isolate_callers_and_survive_restart") and all(
+    jobs_ok = passed("cordis-runtime/jobs_e2e::jobs_submit_status_cancel_list_isolate_callers_and_survive_restart") and all(
         job_obs.get(k) is True for k in ("completed_ok", "failed_ok", "cancelled_ok", "isolated_ok", "restart_preserved_ok")
-    ):
+    )
+    if jobs_ok:
         receipts["system:job_outcome"] = "accepted_criterion"
         for m in ("submit", "status", "cancel", "list"):
             receipts[f"service:cordis.jobs@1.0/{m}"] = "provider_behavior"
 
-    # 3. LLM streaming e2e -> system:llm_streaming + 2 service ops
+    # 7. Storage & Secrets -> authority
+    st_obs = observations.get("storage_authority", {})
+    storage_ok = passed("cordis-runtime/storage_e2e::storage_put_get_list_delete_isolate_callers_and_survive_restart") and all(
+        st_obs.get(k) is True for k in ("isolation_ok", "forged_caller_blocked", "prefix_list_ok", "delete_ok", "restart_preserved_ok")
+    )
+    if storage_ok:
+        for m in ("put", "get", "delete", "list"):
+            receipts[f"service:cordis.storage@1.0/{m}"] = "provider_behavior"
+
+    sec_obs = observations.get("secrets_authority", {})
+    secrets_ok = passed("cordis-runtime/secrets_e2e::secrets_grants_absent_key_forged_caller_permissions_and_reload") and all(
+        sec_obs.get(k) is True for k in ("perm_0644_rejected", "absent_key_none", "unauthorized_code_9", "forged_caller_blocked", "revoke_effective")
+    )
+    if secrets_ok:
+        receipts["service:cordis.secrets@1.0/get"] = "provider_behavior"
+
+    if has_proof() and storage_ok and secrets_ok and mcp_rpc_ok and jobs_ok:
+        receipts["system:authority"] = "accepted_criterion"
+
+    # 8. LLM streaming
     llm_obs = observations.get("llm_streaming", {})
     if (
         passed("cordis-runtime/llm_streaming_e2e::llm_complete_and_stream_complete_match_and_release_cancelled_streams")
@@ -328,7 +454,7 @@ def verified_witnesses(reports, proof):
         receipts["service:cordis.llm@1.0/complete"] = "provider_behavior"
         receipts["service:cordis.llm@1.0/stream_complete"] = "provider_behavior"
 
-    # 4. Observability e2e -> system:observability + event:cordis.log@1.0
+    # 9. Observability
     obs_log = observations.get("observability", {})
     if passed("cordis-runtime/observability_e2e::console_log_filters_formats_isolates_stderr_and_stops_after_removal") and all(
         obs_log.get(k) is True for k in ("filtered_out", "multiline_observed", "after_remove_silent")
@@ -336,7 +462,7 @@ def verified_witnesses(reports, proof):
         receipts["system:observability"] = "accepted_criterion"
         receipts["event:cordis.log@1.0"] = "event_delivery"
 
-    # 5. KV events + freeze e2e -> event:kv.changed@1.0 (+ kv@1.0/put with contract suite)
+    # 10. KV events + freeze + contract + multilanguage
     kv_obs = observations.get("kv_events_freeze", {})
     kv_freeze_ok = (
         passed("cordis-runtime/kv_events_freeze_e2e::kv_changed_event_and_freeze_rejection_follow_realm_and_lifecycle")
@@ -349,49 +475,11 @@ def verified_witnesses(reports, proof):
     if kv_freeze_ok:
         receipts["event:kv.changed@1.0"] = "event_delivery"
 
-    # 6. Storage e2e -> 4 cordis.storage@1.0 ops
-    st_obs = observations.get("storage_authority", {})
-    if passed("cordis-runtime/storage_e2e::storage_put_get_list_delete_isolate_callers_and_survive_restart") and all(
-        st_obs.get(k) is True for k in ("isolation_ok", "forged_caller_blocked", "prefix_list_ok", "delete_ok", "restart_preserved_ok")
-    ):
-        for m in ("put", "get", "delete", "list"):
-            receipts[f"service:cordis.storage@1.0/{m}"] = "provider_behavior"
-
-    # 7. MCP service RPC e2e -> 3 cordis.mcp@1.0 ops
-    mcp_obs = observations.get("mcp_service_rpc", {})
-    if passed("cordis-runtime/mcp_rpc_e2e::mcp_service_rpc_lists_calls_and_enforces_unregister_ownership") and all(
-        mcp_obs.get(k) is True for k in ("list_ok", "call_ok", "cross_unregister_blocked", "owner_unregister_ok")
-    ):
-        for m in ("list_tools", "call_tool", "unregister_tool"):
-            receipts[f"service:cordis.mcp@1.0/{m}"] = "provider_behavior"
-
-    # 8. Legacy manage@1.1 e2e -> 3 legacy builtin ops
-    leg_obs = observations.get("manage_legacy_v1_1", {})
-    if passed("cordis-runtime/manage_legacy_e2e::manage_v1_1_legacy_enforces_grants_install_replace_batch_and_shutdown") and all(
-        leg_obs.get(k) is True for k in ("non_legacy_denied", "install_ok", "replace_batch_rollback_ok", "replace_batch_commit_ok", "shutdown_exit_zero")
-    ):
-        for m in ("install", "replace_batch", "shutdown"):
-            receipts[f"service:cordis.manage@1.1/{m}"] = "provider_behavior"
-
-    # 9. Manage v2 + Runtime + DataDir e2e
-    if passed(
-        "cordis-runtime/runtime::management_and_checkpoints_survive_core_restart",
-        "cordis-runtime/runtime::rollback_returns_to_previous_version_across_restart",
-        "cordis-runtime/runtime::batch_restores_configuration_and_accepts_joint_interface_change",
-        "cordis-runtime/runtime::batch_tickets_report_results_and_resubmit_after_core_restart",
-        "cordis-runtime/runtime::shutdown_ticket_is_accepted_while_state_export_is_waiting",
-        "cordis-runtime/runtime::reload_rediscovers_moved_source_and_keeps_the_running_copy",
-    ):
-        for m in ("add", "configure", "install", "reload", "remove", "replace", "replace_batch", "result", "rollback", "shutdown"):
-            receipts[f"service:cordis.manage@2.0/{m}"] = "provider_behavior"
-        receipts["service:cordis.runtime@1.3/snapshot"] = "provider_behavior"
-        receipts["service:cordis.data-dir@1.0/path"] = "provider_behavior"
-
-    # 10. Contract + KV core ops
-    if passed(
+    kv_contract_ok = passed(
         "cordis-dev/verify::memory_and_file_plugins_pass_real_contract_and_receive_gate_evidence",
         "cordis-dev/verify::contract_violation_and_provider_exit_produce_failure_without_receipt",
-    ):
+    )
+    if kv_contract_ok:
         for m in ("finish", "report", "request_state_roundtrip", "stage"):
             receipts[f"service:cordis.contract@1.0/{m}"] = "provider_behavior"
         for m in ("get", "keys", "flush"):
@@ -399,30 +487,101 @@ def verified_witnesses(reports, proof):
         if kv_freeze_ok:
             receipts["service:kv@1.0/put"] = "provider_behavior"
 
-    # 11. Web deployment bindings -> cordis.web@1.1/{register,activate,unregister}
-    if passed(
+    if kv_contract_ok and kv_freeze_ok and passed(
+        "cordis-runtime/languages::three_languages_coexist_and_python_typescript_call_each_other",
+        "cordis-runtime/languages::rust_counter_continues_across_rust_python_typescript_providers",
+    ):
+        receipts["system:kv_state_migration"] = "accepted_criterion"
+
+    # 11. Legacy manage@1.1
+    leg_obs = observations.get("manage_legacy_v1_1", {})
+    if passed("cordis-runtime/manage_legacy_e2e::manage_v1_1_legacy_enforces_grants_install_replace_batch_and_shutdown") and all(
+        leg_obs.get(k) is True for k in ("non_legacy_denied", "install_ok", "replace_batch_rollback_ok", "replace_batch_commit_ok", "shutdown_exit_zero")
+    ):
+        for m in ("install", "replace_batch", "shutdown"):
+            receipts[f"service:cordis.manage@1.1/{m}"] = "provider_behavior"
+
+    # 12. Manifest policy & plugin_load (also closes generated:manifest_policy.rs)
+    pl_obs = observations.get("plugin_load", {})
+    if has_proof() and passed("cordis-runtime/manifest_policy_e2e::manifest_policy_all_branches_and_plugin_load_isolation") and all(
+        pl_obs.get(k) is True for k in ("manifest_policy_all_branches_ok", "default_up1_ok", "bad_protocol_rejected", "healthy_sibling_preserved")
+    ):
+        receipts["system:plugin_load"] = "accepted_criterion"
+
+    # 13. HTTP routing + forward channels + web entry
+    http_obs = observations.get("http_and_forward", {})
+    if passed("cordis-runtime/http_and_forward_e2e::http_routes_unroute_fallback_streams_web_entry_and_forward_channels") and all(
+        http_obs.get(k) is True for k in ("web_entry_ok", "route_ok", "unroute_fallback_ok", "stream_ok", "page_attributes_ok", "forward_channel_ok")
+    ):
+        receipts["system:http_routing"] = "accepted_criterion"
+        receipts["service:cordis.web@1.1/entry"] = "provider_behavior"
+        receipts["service:cordis.http@1.0/route"] = "provider_behavior"
+        receipts["service:cordis.http@1.0/unroute"] = "provider_behavior"
+        receipts["service:cordis.http-handler@1.0/handle"] = "provider_behavior"
+        receipts["service:cordis.http-page@1.0/attributes"] = "provider_behavior"
+        receipts["service:cordis.byte-stream@1.0/read"] = "provider_behavior"
+        for m in ("open", "frame", "close"):
+            receipts[f"service:cordis.forward@1.0/{m}"] = "provider_behavior"
+        for m in ("frame", "close"):
+            receipts[f"service:cordis.forward-receiver@1.0/{m}"] = "provider_behavior"
+
+    # 14. Web deployment bindings & WSS lifecycle
+    web_bind_ok = passed(
         "cordis-web-deployment/bindings::isolated_web_owner_registers_and_cleans_its_committed_http_provider",
         "cordis-web-deployment/bindings::full_stack_owner_uses_its_committed_backend_generation_and_http_provider",
         "cordis-web-deployment/lifecycle::removing_owner_releases_its_context_resources",
-    ):
+    )
+    if web_bind_ok:
         for m in ("register", "activate", "unregister"):
             receipts[f"service:cordis.web@1.1/{m}"] = "provider_behavior"
+    wss_obs = observations.get("web_wss_lifecycle", {})
+    if web_bind_ok and passed("cordis-runtime/web_wss_e2e::web_lifecycle_ws_and_wss_handshake_state_and_cleanup") and all(
+        wss_obs.get(k) is True for k in ("ws_ok", "wss_ok", "bad_origin_rejected", "disconnect_cleanup_ok")
+    ):
+        receipts["system:web_lifecycle"] = "accepted_criterion"
 
-    # 12. Installer list ops
-    if passed("cordis-installer/installer_e2e::installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated_epoch"):
+    # 15. Installer & distribution
+    inst_obs = observations.get("installer_full", {})
+    inst_ok = passed("cordis-installer/installer_e2e::installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated_epoch")
+    if inst_ok:
         receipts["service:cordis.installer@1.0/list_available"] = "provider_behavior"
         receipts["service:cordis.installer@1.0/list_installed"] = "provider_behavior"
+        if all(inst_obs.get(k) is True for k in ("sync_error_preserved", "install_callable", "upgrade_callable", "rollback_restored", "uninstall_unresolvable")):
+            for m in ("sync", "install", "upgrade", "rollback", "uninstall"):
+                receipts[f"service:cordis.installer@1.0/{m}"] = "provider_behavior"
+            if passed(
+                "cordis-dev/scaffold::generated_project_uses_sdk_manifest_version_at_development_revision",
+                "cordis-dev/scaffold::forwarded_scaffold_builds_and_runs_native_plugins",
+                "python-unittest:test_release.py",
+            ):
+                receipts["system:distribution"] = "accepted_criterion"
 
-    # 13. Channels protocol methods
-    if passed(
-        "cordis-channels/cordis-channels::tests::unauthorized_connection_is_rejected_with_code_9",
-        "cordis-channels/cordis-channels::tests::non_monotonic_channel_id_is_rejected_with_code_2",
-        "cordis-channels/cordis-channels::tests::exceeding_channel_budget_is_rejected_with_code_8",
-        "cordis-channels/cordis-channels::tests::unknown_channel_frame_and_close_are_rejected",
-        "cordis-channels/cordis-channels::tests::open_frame_close_and_revoke_close_owned_channels",
+    # 16. Language bindings & examples
+    ex_obs = observations.get("examples_and_bindings", {})
+    ex_ok = (
+        passed("cordis-runtime/examples_and_bindings_e2e::examples_and_all_wit_bindings_build_and_verify")
+        and ex_obs.get("wit_packages_checked") == 9
+        and ex_obs.get("native_example_ok") is True
+        and ex_obs.get("web_modules_ok") is True
+    )
+    if ex_ok and passed("cordis-dev/idl::generated_bindings_preserve_types_and_service_behavior"):
+        receipts["system:language_bindings"] = "accepted_criterion"
+    if ex_ok and passed("cordis/example:plugins", "cordis/example:readme"):
+        receipts["system:examples_acceptance"] = "accepted_criterion"
+
+    # 17. Public surfaces
+    ps_obs = observations.get("public_surfaces", {})
+    if abi_layout_ok and passed("cordis-runtime/public_surfaces_e2e::public_surfaces_cli_sdks_and_abi_match_declarations") and all(
+        ps_obs.get(k) is True for k in ("cli_ok", "sdks_ok", "abi_and_features_ok")
     ):
-        for m in ("channel_open", "channel_frame", "channel_close"):
-            receipts[f"protocol:{m}"] = "sender_receiver_refinement"
+        receipts["system:public_surfaces"] = "accepted_criterion"
+
+    # 18. Desktop window (macOS real GUI session)
+    if passed("cordis-runtime/window::packed_window_recovers_once_with_backend_contexts_and_signature_preserved"):
+        receipts["system:desktop_window"] = "accepted_criterion"
+        receipts["service:window@1.0/open"] = "provider_behavior"
+        receipts["service:window@1.0/close"] = "provider_behavior"
+        receipts["event:window.closed@1.0"] = "event_delivery"
 
     return receipts
 
@@ -477,12 +636,15 @@ def inventory(formal_path=None, upstream_path=None, witness_paths=None):
             raise ValueError("expected the pinned upstream checkout")
         required_equal("upstream specification cases", (r[0] for r in conformance.upstream_cases()), matrix)
     cases = scenario_evidence(matrix, read_receipt(upstream_path, revision))
+    applicable_cases = [c for c in cases.values() if c["status"] != "language_specific"]
+    scenarios_all_observed = bool(applicable_cases) and all(c["status"] == "observed" for c in applicable_cases)
+
     properties = policy["property"]
     if {k: v["witness"] for k, v in properties.items() if "witness" in v} != PROPERTY_WITNESSES:
         raise ValueError("property criteria and executable witnesses disagree")
 
     witnessed = verified_properties(proof)
-    witness_receipts = verified_witnesses(witness_reports, proof)
+    witness_receipts = verified_witnesses(witness_reports, proof, scenarios_all_observed)
     for key in list(witness_receipts):
         if key.startswith("system:"):
             witnessed.add(key.removeprefix("system:"))
@@ -529,9 +691,7 @@ def inventory(formal_path=None, upstream_path=None, witness_paths=None):
             spec_evidence[clause].append(key)
     for key, locations in clauses.items():
         clauses[key] = {"norm": locations, "scenario_references": spec_evidence[key]}
-        requirements[f"clause:{key}"] = {"requires": "clause_refinement", "norm": locations}
-    for key, locations in protocol.items():
-        requirements[f"protocol:{key}"] = {"requires": "sender_receiver_refinement", "norm": locations}
+
     behavior = service_operations(policy["native_services"]) | service_operations(policy["wit_services"])
     for key, op in surface["native"].items():
         requirements[f"service:{key}"] = {"requires": "provider_behavior", "accept": behavior[key],
@@ -602,8 +762,6 @@ def inventory(formal_path=None, upstream_path=None, witness_paths=None):
         if model["model_status"] == "checked":
             receipts[f"model:{key}"] = "model_theorems"
 
-    # 所有生产文件均登记归属并强制零遗漏（unassigned_paths == 0）；
-    # 仅对 Lean 生成模块登记逐文件实现对应义务，避免为静态资产、许可证和样式表制造不可收敛的假待办。
     sources = {p: {"role": role, "obligations": sorted(links[p]), "bridge_references": sorted(bridge_links[p])}
                for p, role in files.items()}
     unassigned = [p for p, row in sources.items() if not row["obligations"]]

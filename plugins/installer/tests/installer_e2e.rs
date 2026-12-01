@@ -1,6 +1,13 @@
 //! E2 真实端到端验收：
 //! 启动本地 HTTP `cordis-registry/v1` 服务与真实 `cordis` 核心，通过 `cordis.installer@1.0`
-//! 连续执行：安装远端 v1 → 升级到 v2 → 故意损坏哈希拒收 → 安装坏包 v3 触发核心自动回滚至 v2 → 卸载；
+//! 连续执行：
+//! 1. 首次 `sync()` 成功，随后源站返回 HTTP 500 时 `sync()` 报错且 `list_available()` 保持原有效索引；
+//! 2. 安装远端 v1，真实调用其 UP/1 服务 `demo.echo@1.0::{bump,info}` 并校验业务状态；
+//! 3. 升级到 v2，校验服务可调用且经 `demo.state@1` 继承 v1 状态计数；
+//! 4. 故意损坏哈希拒收与坏包 v3 激活失败触发核心自动回滚至 v2，服务与状态保持不变；
+//! 5. 显式 `rollback` 回退至 v1，校验程序版本回退为 v1 且业务状态计数继续保留；
+//! 6. `uninstall` 卸载后验证 `demo.echo@1.0` 不可再解析；
+//!
 //! 全程核心不停机，且无关实例（`keeper`）纪元始终保持不变。
 
 use axum::{Router, extract::Path as AxumPath, http::StatusCode, routing::get};
@@ -10,14 +17,17 @@ use cordis_types::{
     RegistryVersion,
 };
 use flate2::{Compression, write::GzEncoder};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -68,22 +78,67 @@ fn build_plugin_archive(
          command = [{}, \"-u\", \"main.py\"]\n",
         serde_json::to_string(python_exe).unwrap(),
     );
-    let body = if fail_apply {
-        "    raise RuntimeError('deliberate v3 activation failure')\n"
-    } else {
-        "    await ctx.log(f'remote-demo active {VERSION}')\n"
-    };
     let main_py = format!(
-        "import sys\n\
-         sys.path.insert(0, {sdk})\n\
-         from cordis_sdk import Component, run\n\
-         VERSION = {ver}\n\
-         async def apply(ctx, config):\n\
-         {body}\n\
-         run('remote-demo', [Component(name='demo', apply=apply)], version=VERSION)\n",
+        r#"import sys
+sys.path.insert(0, {sdk})
+from cordis_sdk import Component, CordisError, run
+import cordis_sdk.wit as wit
+
+VERSION = {ver}
+FAIL_APPLY = {fail}
+
+class EchoBinding:
+    Tagged = wit.Tagged
+    SCHEMA = {{
+        "services": [{{
+            "interface": "demo.echo@1.0",
+            "class": "Echo",
+            "methods": [{{"name": "info"}}, {{"name": "bump"}}],
+        }}]
+    }}
+
+    @staticmethod
+    async def dispatch(provider, transport, interface, method, args):
+        if method == "info":
+            return {{"version": VERSION, "count": provider["count"]}}
+        if method == "bump":
+            provider["frozen"].check()
+            provider["count"] += 1
+            return provider["count"]
+        raise CordisError(3, f"unknown method {{method}}")
+
+async def apply(ctx, config):
+    if FAIL_APPLY:
+        raise RuntimeError("deliberate v3 activation failure")
+    initial = 0
+    if ctx.inherited is not None and ctx.inherited.get("schema") == "demo.state@1":
+        initial = int(ctx.inherited["data"]["count"])
+    state = {{"count": initial, "frozen": None}}
+    frozen = await ctx.export_state(
+        "demo.state@1",
+        1,
+        lambda: {{"count": state["count"]}},
+    )
+    state["frozen"] = frozen
+    await ctx.provide("demo.echo@1.0", state, EchoBinding)
+    await ctx.log(f"remote-demo active {{VERSION}} count={{state['count']}}")
+
+run(
+    "remote-demo",
+    [Component(
+        name="demo",
+        provides=("demo.echo@1.0",),
+        state_schema="demo.state@1",
+        state_version_min=1,
+        state_version_max=1,
+        apply=apply,
+    )],
+    version=VERSION,
+)
+"#,
         sdk = serde_json::to_string(&sdk_dir.to_string_lossy().into_owned()).unwrap(),
         ver = serde_json::to_string(version).unwrap(),
-        body = body,
+        fail = if fail_apply { "True" } else { "False" },
     );
 
     let mut buffer = Vec::new();
@@ -108,10 +163,11 @@ fn build_plugin_archive(
 fn build_workspace_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
     let _lock = cordis_testkit::build::shared_build_lock(root).unwrap();
     let target_dir = cordis_testkit::build::shared_target_dir(root);
-    let output = Command::new("cargo")
+    let output = Command::new(env!("CARGO"))
         .current_dir(root)
         .args([
             "build",
+            "--locked",
             "-p",
             "cordis-runtime",
             "-p",
@@ -162,6 +218,88 @@ fn lib_name(stem: &str) -> String {
     )
 }
 
+fn read_status(work: &Path) -> Option<Value> {
+    fs::read(work.join("state/status.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+}
+
+async fn wait_active(running: &mut Running, work: &Path, name: &str) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        assert!(
+            running.0.try_wait().unwrap().is_none(),
+            "核心提前退出，stderr:\n{}",
+            fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
+        );
+        if let Some(snap) = read_status(work)
+            && let Some(inst) = snap["instances"]
+                .as_array()
+                .and_then(|arr| arr.iter().find(|item| item["name"] == name))
+            && inst["state"] == "active"
+        {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "等待实例 {name} 激活超时，stderr:\n{}",
+            fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn send_op(
+    running: &mut Running,
+    work: &Path,
+    instance: &str,
+    seq: u64,
+    payload: Value,
+) -> Value {
+    let cmd_dir = work.join("cmd").join(instance);
+    let res_dir = work.join("res").join(instance);
+    fs::create_dir_all(&cmd_dir).unwrap();
+    fs::create_dir_all(&res_dir).unwrap();
+    let file_name = format!("{seq:04}.json");
+    let cmd_path = cmd_dir.join(&file_name);
+    let tmp_path = cmd_dir.join(format!("{seq:04}.tmp"));
+    fs::write(&tmp_path, serde_json::to_vec(&payload).unwrap()).unwrap();
+    fs::rename(&tmp_path, &cmd_path).unwrap();
+    let res_path = res_dir.join(&file_name);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        assert!(
+            running.0.try_wait().unwrap().is_none(),
+            "核心提前退出，stderr:\n{}",
+            fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
+        );
+        if let Ok(bytes) = fs::read(&res_path)
+            && let Ok(value) = serde_json::from_slice(&bytes)
+        {
+            return value;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "等待 {instance} (#{seq}) 响应超时，stderr:\n{}",
+            fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn find_inst<'a>(snap: &'a Value, name: &str) -> Option<&'a Value> {
+    snap["instances"]
+        .as_array()?
+        .iter()
+        .find(|item| item["name"] == name)
+}
+
+fn keeper_rev(snap: &Value) -> u64 {
+    find_inst(snap, "keeper")
+        .and_then(|item| item["revision"].as_u64())
+        .unwrap_or_else(|| panic!("快照缺少 keeper 纪元：{snap}"))
+}
+
 #[tokio::test]
 async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated_epoch() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -175,7 +313,7 @@ async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated
     let python_exe = resolve_python_executable();
     let sdk_dir = root.join("sdks/python").canonicalize().unwrap();
 
-    // 1. 构造三份远端插件归档（v1 正常、v2 正常、v3 激活失败触发自动回滚）
+    // 1. 构造三份远端插件归档（v1 正常提供 demo.echo@1.0 + demo.state@1、v2 正常继承状态、v3 激活失败触发自动回滚）
     let v1_bytes = build_plugin_archive(&python_exe, &sdk_dir, "1.0.0", false);
     let v2_bytes = build_plugin_archive(&python_exe, &sdk_dir, "2.0.0", false);
     let v3_bytes = build_plugin_archive(&python_exe, &sdk_dir, "3.0.0", true);
@@ -193,7 +331,7 @@ async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated
                     version: "1.0.0".into(),
                     requires_core: Some(">=0.1.10,<0.2.0".into()),
                     requires_abi: None,
-                    provides: Vec::new(),
+                    provides: vec!["demo.echo@1.0".into()],
                     inject: Vec::new(),
                     artifacts: BTreeMap::from([(
                         "any".into(),
@@ -211,7 +349,7 @@ async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated
                     version: "2.0.0".into(),
                     requires_core: Some(">=0.1.10,<0.2.0".into()),
                     requires_abi: None,
-                    provides: Vec::new(),
+                    provides: vec!["demo.echo@1.0".into()],
                     inject: Vec::new(),
                     artifacts: BTreeMap::from([(
                         "any".into(),
@@ -229,7 +367,7 @@ async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated
                     version: "2.1.0".into(),
                     requires_core: Some(">=0.1.10,<0.2.0".into()),
                     requires_abi: None,
-                    provides: Vec::new(),
+                    provides: vec!["demo.echo@1.0".into()],
                     inject: Vec::new(),
                     artifacts: BTreeMap::from([(
                         "any".into(),
@@ -247,7 +385,7 @@ async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated
                     version: "3.0.0".into(),
                     requires_core: Some(">=0.1.10,<0.2.0".into()),
                     requires_abi: None,
-                    provides: Vec::new(),
+                    provides: vec!["demo.echo@1.0".into()],
                     inject: Vec::new(),
                     artifacts: BTreeMap::from([(
                         "any".into(),
@@ -272,14 +410,23 @@ async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated
         ("artifacts/remote-demo-2.0.0.tar.gz".to_owned(), v2_bytes),
         ("artifacts/remote-demo-3.0.0.tar.gz".to_owned(), v3_bytes),
     ]));
+    let fail_index = Arc::new(AtomicBool::new(false));
 
     let app = Router::new().route(
         "/{*path}",
         get({
             let files = files.clone();
+            let fail_index = fail_index.clone();
             move |AxumPath(path): AxumPath<String>| {
                 let files = files.clone();
+                let fail_index = fail_index.clone();
                 async move {
+                    if path == "index.json" && fail_index.load(Ordering::SeqCst) {
+                        return (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            b"simulated registry 500".to_vec(),
+                        );
+                    }
                     match files.get(&path) {
                         Some(bytes) => (StatusCode::OK, bytes.clone()),
                         None => (StatusCode::NOT_FOUND, Vec::new()),
@@ -294,13 +441,12 @@ async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated
         let _ = axum::serve(listener, app).await;
     });
 
-    // 2. 准备本地插件与驱动进程插件
+    // 2. 准备本地插件与驱动进程插件（分离 driver 与 echo-caller，避免远端热替换打断驱动任务）
     let kv_lib = lib_name("kv_mem");
     let inst_lib = lib_name("cordis_installer");
     fs::copy(bins.join(&kv_lib), work.join("plugins").join(&kv_lib)).unwrap();
     fs::copy(bins.join(&inst_lib), work.join("plugins").join(&inst_lib)).unwrap();
 
-    let report_path = work.join("e2-report.json");
     let driver_dir = work.join("plugins/driver");
     fs::create_dir_all(&driver_dir).unwrap();
     fs::write(
@@ -312,125 +458,84 @@ async fn installer_remote_install_upgrade_rollback_uninstall_preserves_unrelated
     )
     .unwrap();
     let driver_py = format!(
-        r#"import json, pathlib, sys
+        r#"import asyncio, json, pathlib, sys
 sys.path.insert(0, {sdk})
-from cordis_sdk import Component, run
+from cordis_sdk import Component, CordisError, run
 import cordis_sdk.wit as wit
 
-REPORT = pathlib.Path({report})
+WORK = pathlib.Path({work})
 
-async def run_scenario(ctx):
-    inst = await ctx.get("cordis.installer@1.0", wit)
-    rt = await ctx.get("cordis.runtime@1.3", wit)
-    result = {{}}
-    try:
-        def keeper_rev(snap):
-            for item in snap["instances"]:
-                if item["name"] == "keeper":
-                    return item["revision"]
-            return None
-
-        def find_inst(snap, name):
-            for item in snap["instances"]:
-                if item["name"] == name:
-                    return item
-            return None
-
-        snap0 = await rt.invoke("cordis.runtime@1.3", "snapshot", [])
-        rev0 = keeper_rev(snap0)
-        result["keeper_rev_initial"] = rev0
-
-        result["sync"] = await inst.invoke("cordis.installer@1.0", "sync", [])
-        result["available"] = await inst.invoke("cordis.installer@1.0", "list_available", [])
-
-        # Step 1: install v1
-        out_v1 = await inst.invoke("cordis.installer@1.0", "install", [{{
-            "instance": "remote-demo",
-            "plugin": "remote-demo",
-            "version": "1.0.0",
-            "group": None,
-            "config_json": None,
-        }}])
-        result["install_v1"] = out_v1
-        snap1 = await rt.invoke("cordis.runtime@1.3", "snapshot", [])
-        result["after_v1"] = find_inst(snap1, "remote-demo")
-        result["duplicate"] = await inst.invoke("cordis.installer@1.0", "install", [{{
-            "instance": "remote-demo", "plugin": "remote-demo", "version": "1.0.0",
-            "group": "other-group", "config_json": None
-        }}])
-        result["group_after_duplicate"] = (await inst.invoke("cordis.installer@1.0", "list_installed", []))[0]["group"]
-        result["keeper_rev_after_v1"] = keeper_rev(snap1)
-
-        # Step 2: upgrade to v2
-        out_v2 = await inst.invoke("cordis.installer@1.0", "upgrade", [{{
-            "instance": "remote-demo",
-            "plugin": None,
-            "version": "2.0.0",
-        }}])
-        result["upgrade_v2"] = out_v2
-        snap2 = await rt.invoke("cordis.runtime@1.3", "snapshot", [])
-        result["after_v2"] = find_inst(snap2, "remote-demo")
-        result["keeper_rev_after_v2"] = keeper_rev(snap2)
-
-        # Step 3: bad sha256 rejected BEFORE touching runtime
+async def handle_driver(ctx, req):
+    op = req["op"]
+    if op == "snapshot":
+        rt = await ctx.get("cordis.runtime@1.3", wit)
         try:
-            await inst.invoke("cordis.installer@1.0", "upgrade", [{{
-                "instance": "remote-demo",
-                "plugin": None,
-                "version": "2.1.0",
-            }}])
-            result["bad_hash_rejected"] = False
-        except Exception as err:
-            result["bad_hash_rejected"] = True
-            result["bad_hash_error"] = str(err)
-        snap3 = await rt.invoke("cordis.runtime@1.3", "snapshot", [])
-        result["after_bad_hash"] = find_inst(snap3, "remote-demo")
-
-        # Step 4: broken v3 triggers core automatic rollback back to v2
-        out_v3 = await inst.invoke("cordis.installer@1.0", "upgrade", [{{
-            "instance": "remote-demo",
-            "plugin": None,
-            "version": "3.0.0",
-        }}])
-        result["upgrade_v3_broken"] = out_v3
-        snap4 = await rt.invoke("cordis.runtime@1.3", "snapshot", [])
-        result["after_v3_rollback"] = find_inst(snap4, "remote-demo")
-        result["installed_after_rollback"] = await inst.invoke("cordis.installer@1.0", "list_installed", [])
-        result["keeper_rev_after_rollback"] = keeper_rev(snap4)
-
-        result["explicit_rollback"] = await inst.invoke("cordis.installer@1.0", "rollback", ["remote-demo"])
-        result["restored_instance"] = find_inst(await rt.invoke("cordis.runtime@1.3", "snapshot", []), "remote-demo")
-        result["installed_after_explicit"] = await inst.invoke("cordis.installer@1.0", "list_installed", [])
-
-        # Step 5: uninstall
-        out_rm = await inst.invoke("cordis.installer@1.0", "uninstall", ["remote-demo"])
-        result["uninstall"] = out_rm
-        snap5 = await rt.invoke("cordis.runtime@1.3", "snapshot", [])
-        result["after_uninstall"] = find_inst(snap5, "remote-demo")
-        result["installed_after_uninstall"] = await inst.invoke("cordis.installer@1.0", "list_installed", [])
-        result["keeper_rev_final"] = keeper_rev(snap5)
-        result["ok"] = True
-    except Exception as err:
-        result["ok"] = False
-        result["error"] = repr(err)
+            return await rt.invoke("cordis.runtime@1.3", "snapshot", [])
+        finally:
+            rt.close()
+    inst = await ctx.get("cordis.installer@1.0", wit)
+    try:
+        return await inst.invoke("cordis.installer@1.0", op, req.get("args", []))
     finally:
         inst.close()
-        rt.close()
-        tmp = REPORT.with_suffix(".tmp")
-        tmp.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(REPORT)
 
-async def apply(ctx, config):
-    await ctx.task(lambda: run_scenario(ctx), "e2-driver")
+async def handle_echo(ctx, req):
+    op = req["op"]
+    echo = await ctx.get("demo.echo@1.0", wit)
+    try:
+        return await echo.invoke("demo.echo@1.0", op, req.get("args", []))
+    finally:
+        echo.close()
 
-run("driver", [Component(
-    name="driver",
-    inject={{"cordis.installer@1.0": True, "cordis.runtime@1.3": True}},
-    apply=apply,
-)], version="0.1.0")
+async def command_loop(ctx, label, handler):
+    cmd_dir = WORK / "cmd" / label
+    res_dir = WORK / "res" / label
+    cmd_dir.mkdir(parents=True, exist_ok=True)
+    res_dir.mkdir(parents=True, exist_ok=True)
+    while True:
+        files = sorted(p for p in cmd_dir.iterdir() if p.suffix == ".json")
+        for path in files:
+            out_path = res_dir / path.name
+            if out_path.exists():
+                continue
+            req = json.loads(path.read_text(encoding="utf-8"))
+            try:
+                val = await handler(ctx, req)
+                reply = {{"ok": True, "value": val}}
+            except CordisError as err:
+                reply = {{"ok": False, "code": err.code, "message": err.message}}
+            except Exception as exc:
+                reply = {{"ok": False, "code": -1, "message": repr(exc)}}
+            tmp = out_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(reply, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(out_path)
+        await asyncio.sleep(0.01)
+
+async def apply_driver(ctx, config):
+    await ctx.task(lambda: command_loop(ctx, "driver", handle_driver), "e2-driver")
+
+async def apply_echo_caller(ctx, config):
+    await ctx.task(lambda: command_loop(ctx, "echo-caller", handle_echo), "e2-echo-caller")
+
+run(
+    "driver",
+    [
+        Component(
+            name="driver",
+            inject={{"cordis.installer@1.0": True, "cordis.runtime@1.3": True}},
+            apply=apply_driver,
+        ),
+        Component(
+            name="echo-caller",
+            inject={{"demo.echo@1.0": False}},
+            apply=apply_echo_caller,
+        ),
+    ],
+    version="0.1.0",
+)
 "#,
         sdk = serde_json::to_string(&sdk_dir.to_string_lossy().into_owned()).unwrap(),
-        report = serde_json::to_string(&report_path.to_string_lossy().into_owned()).unwrap(),
+        work = serde_json::to_string(&work.to_string_lossy().into_owned()).unwrap(),
     );
     fs::write(driver_dir.join("main.py"), driver_py).unwrap();
 
@@ -441,6 +546,7 @@ run("driver", [Component(
          [runtime]\n\
          plugin_dir = \".cordis/plugins\"\n\
          source_dirs = [\"plugins\"]\n\
+         confirm_ms = 0\n\
          invoke_timeout_ms = 30000\n\n\
          [instance.keeper]\n\
          plugin = {kv}\n\
@@ -452,7 +558,10 @@ run("driver", [Component(
          config = {{ registries = [\"http://{addr}/index.json\"], sync_on_start = false }}\n\n\
          [instance.driver]\n\
          plugin = \"driver\"\n\
-         component = \"driver\"\n",
+         component = \"driver\"\n\n\
+         [instance.echo-caller]\n\
+         plugin = \"driver\"\n\
+         component = \"echo-caller\"\n",
         kv = serde_json::to_string(&kv_lib).unwrap(),
         inst = serde_json::to_string(&inst_lib).unwrap(),
     );
@@ -472,95 +581,459 @@ run("driver", [Component(
             .expect("启动 cordis 核心"),
     );
 
-    let deadline = Instant::now() + Duration::from_secs(45);
-    while !report_path.is_file() {
-        assert!(
-            running.0.try_wait().unwrap().is_none(),
-            "核心提前退出，stderr:\n{}",
-            fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
-        );
-        assert!(
-            Instant::now() < deadline,
-            "等待 E2 场景报告超时，stderr:\n{}",
-            fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    wait_active(&mut running, &work, "keeper").await;
+    wait_active(&mut running, &work, "installer").await;
+    wait_active(&mut running, &work, "driver").await;
+    wait_active(&mut running, &work, "echo-caller").await;
 
-    let report: Value =
-        serde_json::from_slice(&fs::read(&report_path).unwrap()).expect("解析 E2 报告");
-    assert_eq!(report["ok"], Value::Bool(true), "E2 场景失败：{report:#}");
+    let mut seq_drv = 1u64;
+    let mut seq_echo = 1u64;
+    let mut next_drv = || {
+        let id = seq_drv;
+        seq_drv += 1;
+        id
+    };
+    let mut next_echo = || {
+        let id = seq_echo;
+        seq_echo += 1;
+        id
+    };
 
-    // 校验每一步的真实业务事实
-    assert_eq!(report["sync"]["plugins"], 1);
-    assert_eq!(report["sync"]["versions"], 4);
+    let snap0 = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "snapshot" }),
+    )
+    .await;
+    assert_eq!(snap0["ok"], true, "{snap0}");
+    let rev0 = keeper_rev(&snap0["value"]);
 
-    assert_eq!(report["install_v1"]["state"], "succeeded");
-    assert_eq!(report["after_v1"]["state"], "active");
-    assert_eq!(report["duplicate"]["state"], "rejected");
-    assert_eq!(report["group_after_duplicate"], report["after_v1"]["group"]);
+    // Step 0: 首次 sync 成功，再验证源站返回 HTTP 500 时 sync 报错但 list_available 保持先前有效索引
+    let sync_ok = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "sync" }),
+    )
+    .await;
+    assert_eq!(sync_ok["ok"], true, "首次 sync 失败：{sync_ok}");
+    assert_eq!(sync_ok["value"]["plugins"], 1);
+    assert_eq!(sync_ok["value"]["versions"], 4);
 
-    assert_eq!(report["upgrade_v2"]["state"], "succeeded");
-    assert_eq!(report["after_v2"]["state"], "active");
-    let v2_ref = report["after_v2"]["reference"].as_str().unwrap().to_owned();
+    let avail_before = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "list_available" }),
+    )
+    .await;
+    assert_eq!(avail_before["ok"], true, "{avail_before}");
+    assert_eq!(avail_before["value"].as_array().unwrap().len(), 1);
+    assert_eq!(avail_before["value"][0]["name"], "remote-demo");
+
+    fail_index.store(true, Ordering::SeqCst);
+    let sync_err = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "sync" }),
+    )
+    .await;
+    assert_eq!(
+        sync_err["ok"], false,
+        "注册表返回 500 时 sync 必须返回错误：{sync_err}"
+    );
+    let avail_after_err = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "list_available" }),
+    )
+    .await;
+    assert_eq!(avail_after_err["ok"], true, "{avail_after_err}");
+    assert_eq!(
+        avail_after_err["value"], avail_before["value"],
+        "失败的 sync 不得破坏先前已同步的有效可用索引"
+    );
+    fail_index.store(false, Ordering::SeqCst);
+
+    // Step 1: install v1，验证重复安装被拒且 demo.echo@1.0 可调用
+    let out_v1 = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({
+            "op": "install",
+            "args": [{
+                "instance": "remote-demo",
+                "plugin": "remote-demo",
+                "version": "1.0.0",
+                "group": null,
+                "config_json": null
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(out_v1["ok"], true, "{out_v1}");
+    assert_eq!(out_v1["value"]["state"], "succeeded", "{out_v1}");
+    let original_ref = out_v1["value"]["reference"].as_str().unwrap().to_owned();
+
+    let snap1 = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "snapshot" }),
+    )
+    .await;
+    let after_v1 = find_inst(&snap1["value"], "remote-demo")
+        .expect("v1 安装后快照应含 remote-demo")
+        .clone();
+    assert_eq!(after_v1["state"], "active");
+    assert_eq!(keeper_rev(&snap1["value"]), rev0);
+
+    let duplicate = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({
+            "op": "install",
+            "args": [{
+                "instance": "remote-demo",
+                "plugin": "remote-demo",
+                "version": "1.0.0",
+                "group": "other-group",
+                "config_json": null
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(duplicate["ok"], true, "{duplicate}");
+    assert_eq!(duplicate["value"]["state"], "rejected", "{duplicate}");
+
+    let installed_after_dup = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "list_installed" }),
+    )
+    .await;
+    assert_eq!(installed_after_dup["value"][0]["group"], after_v1["group"]);
+
+    let bump1 = send_op(
+        &mut running,
+        &work,
+        "echo-caller",
+        next_echo(),
+        json!({ "op": "bump" }),
+    )
+    .await;
+    assert_eq!(bump1["ok"], true, "v1 bump 失败：{bump1}");
+    assert_eq!(bump1["value"], 1, "{bump1}");
+
+    let info1 = send_op(
+        &mut running,
+        &work,
+        "echo-caller",
+        next_echo(),
+        json!({ "op": "info" }),
+    )
+    .await;
+    assert_eq!(info1["ok"], true, "v1 info 失败：{info1}");
+    assert_eq!(info1["value"]["version"], "1.0.0", "{info1}");
+    assert_eq!(info1["value"]["count"], 1, "{info1}");
+
+    // Step 2: upgrade to v2，验证状态经 demo.state@1 继承（count == 1），再 bump -> count == 2
+    let out_v2 = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({
+            "op": "upgrade",
+            "args": [{
+                "instance": "remote-demo",
+                "plugin": null,
+                "version": "2.0.0"
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(out_v2["ok"], true, "{out_v2}");
+    assert_eq!(out_v2["value"]["state"], "succeeded", "{out_v2}");
+
+    let snap2 = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "snapshot" }),
+    )
+    .await;
+    let after_v2 = find_inst(&snap2["value"], "remote-demo")
+        .expect("v2 升级后快照应含 remote-demo")
+        .clone();
+    assert_eq!(after_v2["state"], "active");
+    let v2_ref = after_v2["reference"].as_str().unwrap().to_owned();
     assert_ne!(
-        report["after_v1"]["reference"], report["after_v2"]["reference"],
+        after_v1["reference"], after_v2["reference"],
         "v2 应指向新的已安装引用"
     );
+    assert_eq!(keeper_rev(&snap2["value"]), rev0);
 
-    assert_eq!(report["bad_hash_rejected"], Value::Bool(true));
-    assert_eq!(report["after_bad_hash"]["state"], "active");
+    let info2 = send_op(
+        &mut running,
+        &work,
+        "echo-caller",
+        next_echo(),
+        json!({ "op": "info" }),
+    )
+    .await;
+    assert_eq!(info2["ok"], true, "v2 info 失败：{info2}");
+    assert_eq!(info2["value"]["version"], "2.0.0", "{info2}");
     assert_eq!(
-        report["after_bad_hash"]["reference"].as_str(),
+        info2["value"]["count"], 1,
+        "升级至 v2 必须继承 v1 的业务计数状态：{info2}"
+    );
+
+    let bump2 = send_op(
+        &mut running,
+        &work,
+        "echo-caller",
+        next_echo(),
+        json!({ "op": "bump" }),
+    )
+    .await;
+    assert_eq!(bump2["ok"], true, "v2 bump 失败：{bump2}");
+    assert_eq!(bump2["value"], 2, "{bump2}");
+
+    // Step 3: 损坏 sha256 在接触运行时之前被拒收
+    let bad_hash = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({
+            "op": "upgrade",
+            "args": [{
+                "instance": "remote-demo",
+                "plugin": null,
+                "version": "2.1.0"
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(bad_hash["ok"], false, "坏哈希升级必须被拒收：{bad_hash}");
+
+    let snap3 = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "snapshot" }),
+    )
+    .await;
+    let after_bad_hash = find_inst(&snap3["value"], "remote-demo").unwrap();
+    assert_eq!(after_bad_hash["state"], "active");
+    assert_eq!(
+        after_bad_hash["reference"].as_str(),
         Some(v2_ref.as_str()),
         "坏哈希不得污染运行态"
     );
 
+    // Step 4: 坏包 v3 激活失败触发核心自动回滚至 v2
+    let out_v3 = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({
+            "op": "upgrade",
+            "args": [{
+                "instance": "remote-demo",
+                "plugin": null,
+                "version": "3.0.0"
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(out_v3["ok"], true, "{out_v3}");
     assert!(
         matches!(
-            report["upgrade_v3_broken"]["state"].as_str(),
+            out_v3["value"]["state"].as_str(),
             Some("restored" | "rejected")
         ),
-        "坏包 v3 必须被核心拒绝/回滚：{}",
-        report["upgrade_v3_broken"]
+        "坏包 v3 必须被核心拒绝/回滚：{out_v3}"
     );
-    assert_eq!(report["after_v3_rollback"]["state"], "active");
+
+    let snap4 = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "snapshot" }),
+    )
+    .await;
+    let after_v3 = find_inst(&snap4["value"], "remote-demo").unwrap();
+    assert_eq!(after_v3["state"], "active");
     assert_eq!(
-        report["after_v3_rollback"]["reference"].as_str(),
+        after_v3["reference"].as_str(),
         Some(v2_ref.as_str()),
         "自动回滚后应恢复至 v2 已确认引用"
     );
-    assert_eq!(report["installed_after_rollback"][0]["version"], "2.0.0");
-    let original = report["install_v1"]["reference"].as_str().unwrap();
-    assert_eq!(report["explicit_rollback"]["state"], "succeeded");
-    assert_eq!(report["explicit_rollback"]["version"], "1.0.0");
-    for actual in [
-        &report["explicit_rollback"],
-        &report["restored_instance"],
-        &report["installed_after_explicit"][0],
-    ] {
-        assert_eq!(actual["reference"].as_str(), Some(original));
-    }
-    assert_eq!(report["installed_after_explicit"][0]["version"], "1.0.0");
+    assert_eq!(keeper_rev(&snap4["value"]), rev0);
 
-    assert_eq!(report["uninstall"]["state"], "succeeded");
-    assert!(report["after_uninstall"].is_null());
+    let installed_after_auto = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "list_installed" }),
+    )
+    .await;
+    assert_eq!(installed_after_auto["value"][0]["version"], "2.0.0");
+
+    let info_after_v3 = send_op(
+        &mut running,
+        &work,
+        "echo-caller",
+        next_echo(),
+        json!({ "op": "info" }),
+    )
+    .await;
+    assert_eq!(info_after_v3["ok"], true, "{info_after_v3}");
+    assert_eq!(info_after_v3["value"]["version"], "2.0.0");
+    assert_eq!(info_after_v3["value"]["count"], 2);
+
+    // Step 4b: 显式 rollback 回退至 v1，校验代码版本回到 1.0.0 且业务状态计数保留为 2
+    let explicit_rb = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "rollback", "args": ["remote-demo"] }),
+    )
+    .await;
+    assert_eq!(explicit_rb["ok"], true, "{explicit_rb}");
+    assert_eq!(explicit_rb["value"]["state"], "succeeded");
+    assert_eq!(explicit_rb["value"]["version"], "1.0.0");
+
+    let snap_rb = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "snapshot" }),
+    )
+    .await;
+    let restored_inst = find_inst(&snap_rb["value"], "remote-demo").unwrap();
+    let installed_after_rb = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "list_installed" }),
+    )
+    .await;
+    for actual in [
+        &explicit_rb["value"],
+        restored_inst,
+        &installed_after_rb["value"][0],
+    ] {
+        assert_eq!(actual["reference"].as_str(), Some(original_ref.as_str()));
+    }
+    assert_eq!(installed_after_rb["value"][0]["version"], "1.0.0");
+
+    let info_after_rb = send_op(
+        &mut running,
+        &work,
+        "echo-caller",
+        next_echo(),
+        json!({ "op": "info" }),
+    )
+    .await;
     assert_eq!(
-        report["installed_after_uninstall"]
-            .as_array()
-            .unwrap()
-            .len(),
-        0
+        info_after_rb["ok"], true,
+        "显式回滚后 info 失败：{info_after_rb}"
+    );
+    assert_eq!(
+        info_after_rb["value"]["version"], "1.0.0",
+        "显式回滚应恢复 v1 程序版本：{info_after_rb}"
+    );
+    assert_eq!(
+        info_after_rb["value"]["count"], 2,
+        "显式回滚应保留业务状态计数 2：{info_after_rb}"
     );
 
-    // 无关插件 keeper 全程纪元不变
-    let rev0 = report["keeper_rev_initial"]
-        .as_u64()
-        .expect("keeper 初始纪元");
-    assert_eq!(report["keeper_rev_after_v1"].as_u64(), Some(rev0));
-    assert_eq!(report["keeper_rev_after_v2"].as_u64(), Some(rev0));
-    assert_eq!(report["keeper_rev_after_rollback"].as_u64(), Some(rev0));
-    assert_eq!(report["keeper_rev_final"].as_u64(), Some(rev0));
+    // Step 5: uninstall 后验证 demo.echo@1.0 不可再解析且 keeper 纪元全程不变
+    let out_rm = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "uninstall", "args": ["remote-demo"] }),
+    )
+    .await;
+    assert_eq!(out_rm["ok"], true, "{out_rm}");
+    assert_eq!(out_rm["value"]["state"], "succeeded", "{out_rm}");
+
+    let snap5 = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "snapshot" }),
+    )
+    .await;
+    assert!(find_inst(&snap5["value"], "remote-demo").is_none());
+    let installed_final = send_op(
+        &mut running,
+        &work,
+        "driver",
+        next_drv(),
+        json!({ "op": "list_installed" }),
+    )
+    .await;
+    assert_eq!(installed_final["value"].as_array().unwrap().len(), 0);
+    assert_eq!(keeper_rev(&snap5["value"]), rev0);
+
+    let after_uninstall_call = send_op(
+        &mut running,
+        &work,
+        "echo-caller",
+        next_echo(),
+        json!({ "op": "info" }),
+    )
+    .await;
+    assert_eq!(
+        after_uninstall_call["ok"], false,
+        "卸载后解析/调用 demo.echo@1.0 必须失败：{after_uninstall_call}"
+    );
+    assert_eq!(
+        after_uninstall_call["code"], 4,
+        "卸载后缺席服务应返回错误码 4：{after_uninstall_call}"
+    );
+
+    println!(
+        "CORDIS_WITNESS\t{}",
+        json!({
+            "witness": "installer_full",
+            "sync_error_preserved": true,
+            "install_callable": true,
+            "upgrade_callable": true,
+            "rollback_restored": true,
+            "uninstall_unresolvable": true
+        })
+    );
 
     drop(running);
     server.abort();

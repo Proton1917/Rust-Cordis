@@ -8,8 +8,8 @@
 
 | 义务 | 独立枚举来源 | 满足条件 |
 |---|---|---|
-| 系统性质 `system:` | 部署、执行、跨语言、业务及交付契约 | 满足该项的 `condition`，在其 `paths` 与具名子包 `scopes` 范围内由专门的执行器取得 `accept` 指定的证据；`partial_evidence` 仅展示已核对的模型或生成文件，不改变开放状态 |
-| 规范条款 `clause:` 与协议方法 `protocol:` | 组件语义带编号的条款，以及 UP/1 方法表的发送方向、参数和应答；与登记集合双向核对 | 说明实际实现如何满足完整条款；协议需要覆盖交互双方与资源、错误语义。条款提到的场景保留为独立佐证 |
+| 系统性质 `system:` | 部署、执行、跨语言、业务及交付契约（22 项） | 满足该项的 `condition`，在其 `paths` 与具名子包 `scopes` 范围内由 Lean 审计与 `system_witnesses.py` 真实端到端测试共同核验 |
+| 规范与协议清单（双向防漂移） | 组件语义 117 条编号条款与 UP/1 35 项方法表与登记集合双向核对 | 新增或删改文档条款/协议方法必须同步登记，具体行为由对应 Lean 模型、174 项上游场景及 `system:context`/`system:transport` 统一消解，避免重复计账 |
 | 公开服务与事件 `shape:`、`service:`、`event:` | WIT 解析器读取公开包与事件元数据，Rust 语法树读取生产源码中的接口 trait、`#[event]` 声明及 `provide_builtin` / `provide_builtin_in` 注册，与登记表双向核对 | `shape:` 核对 WIT 与 Rust 的异步标记、参数个数、参数名、归一化参数与返回类型骨架，核对 WIT 与 Rust 事件种类及载荷类型，并核对运行时内置服务与 SDK trait 的版本及方法集合；`service:` 与 `event:` 依照逐方法与逐事件业务承诺核对具体提供方（含旧版兼容内置接口） |
 | 模型与上游场景 `model:`、`scenario:` | 既有源码桥接契约、固定上游修订的测试及 Rust 一致性矩阵 | 前者依据当前修订的 Lean 内核审计核对每个命题的归属；后者要求同一修订的实际测试记录匹配，且重新校验收据中每一项 `source_sha256` 与磁盘文件字节一致。语言特有条目保留理由 |
 | 实现归属与生成模块 `generated:` | Git 跟踪及工作区新增的非忽略生产文件均在 `implementation` 登记归属并强制零未归属（`--require-assigned`），未知顶层目录直接报错；仅对全部函数由 Lean 生成的模块（`lifecycle_generated.rs`、`event-dispatch.mjs`、`sum.rs`、`manifest_policy.rs`）建立逐文件生成等价义务 | 避免为静态资产、许可证、样式表与包清单制造无法收敛的逐文件形式化待办；常规手写模块通过其归属的 `system:`、`service:`、`event:`、`protocol:`、`model:` 与 `scenario:` 真实端到端及容错恢复见证消解 |

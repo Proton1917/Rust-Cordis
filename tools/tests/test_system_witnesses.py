@@ -47,8 +47,8 @@ class SystemWitnessTests(unittest.TestCase):
             out = Path(tmp) / "receipt.json"
             out.write_text(json.dumps({"schema": witnesses.SCHEMA, "status": "passed"}), encoding="utf-8")
             with mock.patch.object(witnesses, "_digest_files", side_effect=[{"Cargo.toml": "aaa"}, {"Cargo.toml": "bbb"}]), \
-                 mock.patch.object(witnesses, "run_cargo_example", return_value=({"cordis/example:plugins": {"status": "ok"}}, [])), \
-                 mock.patch.object(sys, "argv", ["system_witnesses.py", "--group", "kernel_examples", "--output", str(out)]):
+                 mock.patch.object(witnesses, "run_rust_tests", return_value=({"cordis-runtime/public_surfaces_e2e::public_surfaces_cli_sdks_and_abi_match_declarations": {"status": "ok"}}, [])), \
+                 mock.patch.object(sys, "argv", ["system_witnesses.py", "--group", "public_surfaces", "--output", str(out)]):
                 self.assertEqual(witnesses.main(), 1)
             saved = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(saved["status"], "failed")
