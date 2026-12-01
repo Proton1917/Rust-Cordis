@@ -14,6 +14,7 @@
 | v0.4.0 发行版 | macOS arm64、Linux x86_64 与 Windows x86_64 MSVC 三端正式发行包。新增完整 Windows MSVC 支持与 8 MiB 运行时栈配置，以及 E1–E4 扩展：三端 CI/发版与一键安装脚本、`cordis-registry/v1` 与 `cordis-installer` 热插拔插件、原版 JS `cordis` 兼容宿主 `hosts/cordis-compat-node`、`mcp@1`/`llm@1`/`jobs@1`/`storage@1` 公共接口与跨语言综合示例。[发布页](https://github.com/Proton1917/Rust-Cordis/releases/tag/v0.4.0) |
 | v0.4.1 发行版 | 修复跨隔离域命名事件广播泄漏（`emit_named_filtered` / `parallel_named_filtered`）；移除 25 个脆弱正则源码探针并精简 `storage.rs` 与 `rpc.rs`；补齐 14 套端到端与协议测试及 `system_witnesses.py` 见证体系，341 项系统验证义务（含 22 项系统性质、62 项服务、3 项公开事件、806 条 Lean 定理与 174 条上游场景）全量闭环。[发布页](https://github.com/Proton1917/Rust-Cordis/releases/tag/v0.4.1) |
 | v0.4.2 发行版 | 运行时、插件与 SDK 行为同 v0.4.1。撤下系统义务对账与见证收据（`system_obligations.py`、`system_witnesses.py`、`formal/bridges`、`formal/notes`），Lean 改作设计模型，只有生成文件与之逐字节核对，UP/1 与存储模型按当前实现修订；CI 直接运行端到端测试并缓存 Rust 依赖编译，端到端测试的进程与构建脚手架合并到 `cordis-testkit::e2e`；发行包打包、隐私扫描与安装冒烟测试改在发版工作流执行，手动触发可作发版前演练。[发布页](https://github.com/Proton1917/Rust-Cordis/releases/tag/v0.4.2) |
+| 主分支（未发布） | 核心按库文件与宿主程序的身份缓存原生描述符，重启时跳过探测子进程；发行包配置把安装副本放到 `.cordis/plugins`，来源目录保持 `plugins`。macOS 上 HTTP 加日志的最小部署，重启到 HTTP 可响应由约 1.9 s 降到约 0.46 s。 |
 
 支撑 v0.3.0 发行的运行验证与对照测量来自 macOS arm64。Linux x86_64 的 PSS 和时延留待该平台测量。实现量报告分别统计手写生产代码、构建工具、交付模板和生成源码。固定入口实验止于标量门槛。[测量范围与统计明细](measurements/deployment-revision.md)
 

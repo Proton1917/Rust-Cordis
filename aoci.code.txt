@@ -191,7 +191,7 @@ state_block.rs[TD3T]: F:用模糊输入验证状态块解析入口 | R:code:crat
 
 ===/<repository>/crates/cordis-runtime/src/===
 builtins.rs[AW7S]: F:提供管理授权、直接票据查询、兼容运行快照、日志和数据目录服务 | R:code:crates/cordis-runtime/src/control/outcomes.rs,code:crates/cordis-runtime/src/request.rs,code:crates/cordis-runtime/src/status.rs | A:Management,RuntimeInfo,DataDirectory | S:只有本调用实例可查询其票据，联合重读另查 reload 授权；运行快照 1.x 翻译新终态
-catalog.rs[AE7M]: F:发现插件来源、探测原生描述符、解析实际身份及分组，按来源名或逻辑名报告发现失败 | R:code:crates/cordis-runtime/src/manifest.rs,code:crates/cordis-runtime/src/control.rs | A:Catalog,Package,inspect,plan | S:精确来源的拒绝原因优先于其他逻辑别名。安装副本只有本次扫描发现同路径才复用，格式 2 原生插件缺省共享 native 分组
+catalog.rs[AE7L]: F:发现插件来源、探测并缓存原生描述符、解析实际身份及分组，按来源名或逻辑名报告发现失败 | R:code:crates/cordis-runtime/src/manifest.rs,code:crates/cordis-runtime/src/control.rs,code:crates/cordis-runtime/src/deployment.rs | A:Catalog,Package,inspect,plan | S:描述符按库文件与 cordis-host 的大小、修改时间、inode 缓存于 cache/discovery/descriptions.json，两者未变则跳过探测子进程；require_verified 时始终探测。精确来源的拒绝原因优先于其他逻辑别名；格式 2 原生插件缺省共享 native 分组
 cli.rs[EG6M]: F:分派运行、服务与开发命令，按启动位置查询在线状态、票据和离线来源 | R:code:crates/cordis-runtime/src/deployment.rs,code:crates/cordis-runtime/src/storage.rs | A:status,--offline,--ticket,--caller | S:票据以调用实例和请求编号定位，活动快照匹配持锁核心 PID；Windows 查找可执行程序自动补 .exe
 config.rs[FC8L]: F:解析部署、管理覆盖和退役策略，按实例名展开有效作用域与授权 | R:code:crates/cordis-runtime/src/config/scopes.rs,code:crates/cordis-runtime/src/control/batch.rs | A:Configuration,RuntimeSettings,Overlay | S:点查与全量展开共用祖先规则；管理覆盖继承基础授权，旧覆盖保留程序回退引用
 contract.rs[TQ7M]: F:在同一截止时间内执行套件、状态往返和断言，按实际生命周期所有者查询实例 | R:code:crates/cordis-runtime/src/control.rs,code:crates/cordis-runtime/src/control/contract.rs | A:Plan | S:阶段变化后重新取得实例；最终结果同时记录套件断言与清理结果
@@ -368,7 +368,7 @@ lifecycle_generated.rs[RW7S]: F:实现由 Lean 决策树生成的纤程迁移、
 19-registry-v1.md[SE5T]: F:规定 JSON 或 TOML 索引、可选 UTF-8 BOM、校验缓存、固定来源和旧清单迁移 | R:code:crates/cordis-types/src/registry.rs,code:plugins/installer/src/lib.rs | A:- | S:旧清单缺失的仓库元数据保留为空，实际版本和分组来自核心
 20-js-compat-matrix.md[SE5T]: F:说明兼容宿主的 JS 接口、跨进程边界、单个入口失败的隔离及事件轨迹验证 | R:code:hosts/cordis-compat-node/src/host.mjs,code:hosts/cordis-compat-node/src/event-dispatch.mjs,code:formal/CompatDispatch.lean | A:- | S:-
 21-contributor-ecosystem-guide.md[SE5T]: F:介绍三端命令行安装、不同语言插件选择、常用 WIT 接口、索引发布方法与三端常见问题排查 | R:code:docs/19-registry-v1.md,code:docs/20-js-compat-matrix.md,code:examples/ecosystem-showcase/README.md | A:- | S:-
-PROGRESS.md[SV6T]: F:记录各发行版组件版本、v0.4.0 三端正式版、v0.4.1 事件隔离修复，以及 v0.4.2 撤下系统义务对账、Lean 改作设计模型和发版工作流调整 | R:code:docs/guide.md,code:docs/18-public-ecosystem-roadmap.md | A:- | S:原生 ABI 沿用 1.2，固定入口实验沿独立门槛评价
+PROGRESS.md[SV6T]: F:记录各发行版组件版本、v0.4.0 至 v0.4.2 的发行内容，以及主分支描述符缓存带来的启动提速 | R:code:docs/guide.md,code:docs/18-public-ecosystem-roadmap.md | A:- | S:原生 ABI 沿用 1.2，固定入口实验沿独立门槛评价
 context-paradigm.md[SB7S]: F:将论文中的上下文、可撤销效应、反应式依赖与插件组合映射到 Lean 设计模型和 Rust 实现 | R:code:formal/RevertibleEffects.lean,code:formal/ReactiveCoeffects.lean,code:formal/PluginPrinciple.lean,code:docs/component-ownership.md | A:- | S:业务逆操作随本次效应记录并逆序执行；选择性撤销和合并重分组分别依赖所有权或可交换条件及元数据代数规律
 guide.md[SE6S]: F:说明 v0.3.1 工程创建、部署格式、管理票据、打包和启动恢复行为 | R:code:docs/PROGRESS.md,code:docs/deployment-semantics.md | A:- | S:启动与状态查询依当前配置定位状态目录，启动候选被拒且原部署恢复时由状态查询显示错误
 deployment-semantics.md[SB7T]: F:规定部署决定、检查点和资源转交的恢复语义 | R:code:docs/01-semantics.md,code:crates/cordis-runtime/src/storage.rs,code:tools/deployment_model.py | A:- | S:缓存发布依赖同步确认；Windows 检查目录存在，断电后目录项可达性是平台假设
@@ -869,7 +869,7 @@ build_paths.py[XV4T]: F:把共享路径映射与现有 Rust 和 C/C++ 编译环�
 build_paths.rs[XV5S]: F:为 Rust 工具构造实际 Cargo 调用使用的跨平台路径映射环境 | R:code:tools/path-remapping.json,code:crates/cordis-dev/src/pack/artifacts.rs | A:environment | S:按目标区分 Apple 链接参数与 Windows MSVC 规则，剥离 \\?\ 前缀并保留已有参数 token 语义
 conformance.py[XQ5S]: F:提取上游场景并检查一致性矩阵及 Rust 测试关联 | R:code:docs/04-conformance.md,code:tools/conformance_run.py | A:list,init,check | S:矩阵条目身份唯一，适用测试引用供独立执行器解析
 path-remapping.json[FV4T]: F:统一 Rust、C/C++ 和 Apple 链接调试路径重映射规则 | R:code:tools/build_paths.rs,code:tools/build_paths.py | A:- | S:-
-release.py[OV6M]: F:构建并检验 macOS/Linux/Windows 三端发行包与九项核心插件，生成归档及 SHA-256 清单 | R:code:tools/release/README.md,code:tools/build_paths.py | A:build,inspect,archive_package,merge_checksums | S:三端核对 Mach-O/ELF/PE 架构并做全字节路径隐私零命中检查，短用户名按路径段匹配避免误报
+release.py[OV6M]: F:构建并检验 macOS/Linux/Windows 三端发行包与九项核心插件，生成归档及 SHA-256 清单 | R:code:tools/release/README.md,code:tools/build_paths.py,code:tools/release/cordis.toml | A:build,inspect,archive_package,merge_checksums,render_release_config | S:三端核对 Mach-O/ELF/PE 架构并做全字节路径隐私零命中检查，短用户名按路径段匹配避免误报；发行配置把安装副本放在 .cordis/plugins，来源目录为 plugins
 source_lines.py[XQ3T]: F:使用 cloc 的 Rust 注释规则统计源码并按文件保留重复内容 | R:code:docs/13-runtime-architecture.md | A:- | S:-
 unsafe_audit.py[XQ3T]: F:以 Cargo 执行原生 ABI 的 unsafe 审计测试入口 | R:code:crates/cordis-abi/Cargo.toml | A:- | S:-
 deployment_model.py[TQ5S]: F:探索两份部署的持久决定、崩溃恢复与有限图上的影响闭包并核对不变量 | R:code:docs/deployment-semantics.md,code:crates/cordis-runtime/src/storage.rs | A:check,graph_cases | S:图覆盖三节点与全部起始集合，状态搜索至指定深度或固定点
@@ -879,7 +879,7 @@ verify_semantics.py[XQ7S]: F:构建 Lean 设计模型，拒绝 sorry 与 axiom �
 
 ===/<repository>/tools/release/===
 README.md[SV4T]: F:为三端正式发行包生成组件版本表、双平台启动示例、查询与安全说明 | R:code:tools/release.py,code:docs/guide.md | A:- | S:-
-cordis.toml[FN3T]: F:配置发布包的 HTTP 入口、转发授权和默认检查点周期 | R:code:tools/release/README.md | A:- | S:-
+cordis.toml[FN3T]: F:配置发布包的 HTTP 入口、转发授权、插件安装与来源目录及默认检查点周期 | R:code:tools/release/README.md,code:tools/release.py | A:- | S:安装副本与来源目录分开，避免下次启动把自己的副本当作新插件探测
 smoke.py[TV5T]: F:在发行安装目录启动核心，按运行快照识别实际 HTTP 实例，读取首页后有序停机 | R:code:.github/workflows/ci-cross-platform.yml,code:tools/release/cordis.toml,code:crates/cordis-runtime/src/cli.rs | A:run | S:启动判据同时匹配核心 PID 和 HTTP 实例状态，使用随包配置中的监听地址
 
 ===/<repository>/benchmarks/deployment/===
