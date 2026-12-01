@@ -566,7 +566,7 @@ theorem encoded_tag_has_dependency_meaning (codec : FloatCodec) (number : Nat)
 /-! Dependency normalization runs before the repository's resource visitor.
 This function describes the definite-length bytes emitted by `encode` and
 `encodeWithFloats`; raw indefinite tag-byte bodies retain their wire-form
-distinction at the parser boundary described in the bridge contract. -/
+distinction at the parser boundary. -/
 def minimal128 (n : Nat) : List Byte := (word128 n).dropWhile (fun byte => byte.val == 0)
 
 def normalizeTag (number : Nat) (value : Data) : Option Data :=

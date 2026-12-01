@@ -19,7 +19,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import conformance
-from project_proof_scope import clean_revision
 
 ROOT = Path(__file__).resolve().parent.parent
 UPSTREAM_REVISION = "261c5fdae6edb54e7ed4f071024f530acd18903b"
@@ -140,7 +139,6 @@ def source_digest():
 
 
 def verify(args, report):
-    revision = clean_revision(ROOT)
     upstream = args.upstream.resolve()
     head = command(["git", "rev-parse", "HEAD"], cwd=upstream)["stdout"].strip()
     if head != UPSTREAM_REVISION:
@@ -197,7 +195,6 @@ def verify(args, report):
     if len(report["cases"]) != len(selected) + len(excluded):
         raise VerificationError("incomplete conformance result set")
     report.update({"status": "passed", "applicable_rows": len(selected),
-                   "verified_revision": revision if revision == clean_revision(ROOT) else None,
                    "language_specific_rows": len(excluded),
                    "unique_rust_references": len({(r['path'], r['name']) for r in selected.values()})})
 

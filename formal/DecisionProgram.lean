@@ -5,8 +5,8 @@ Evaluation of the emitted decision language with one-shot predicate ownership.
 The source printer accepts only Certified trees. A successful evaluation returns
 both its result and the ordered predicate calls. The interpreter rejects a
 second read of an already consumed predicate, matching the FnOnce boundary.
-The Rust parser/compiler and source printer are exercised independently by the
-compiled bridge; this module specifies their decision-language contract.
+`Generate.lean` prints certified trees as Rust; this module specifies their
+decision-language contract.
 -/
 
 namespace Cordis.DecisionProgram

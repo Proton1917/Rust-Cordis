@@ -18,7 +18,8 @@ Callback completion, dependency snapshots and effect counts are observations
 at the existing lock boundaries, not a model of an arbitrary callback's Rust
 instructions.  Consequently replacement is conditional on those observations,
 and an extension that publishes a used service may deliberately change an old
-component's trace.  The source bridge checks the corresponding Rust boundaries.
+component's trace.  This is a design model; the Rust boundaries are not
+mechanically checked against it.
 -/
 
 namespace Cordis.PluginPrinciple

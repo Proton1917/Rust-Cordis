@@ -171,9 +171,8 @@ fn scenario(name: &str) {
     let work = case.directory("phase3-acceptance");
     fs::create_dir_all(work.join("tmp")).unwrap();
     checked(
-        Command::new("conda")
+        cordis_testkit::python::command()
             .current_dir(&tools.root)
-            .args(["run", "--no-capture-output", "-n", "base", "python"])
             .arg(tools.root.join("tests/phase3/run.py"))
             .arg("--workspace")
             .arg(&tools.root)

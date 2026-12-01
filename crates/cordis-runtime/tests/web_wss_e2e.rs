@@ -8,31 +8,17 @@
 //!      `101 Switching Protocols`、收到 UP/1 `hello`、发送真实二进制 UP/1 `hello` 响应帧、收到核心下发的 `library_prepare` 二进制帧，随后干净关闭；
 //! - 验证断连后无残留 `web-*-probe` 页面子实例，并向 `cordis` 发送 `SIGTERM` 确认以退出码 0 优雅结束。
 
-use cordis_testkit::{
-    build::{shared_build_lock, shared_target_dir, snapshot_artifacts},
-    cleanup::TestGuard,
-};
+use cordis_testkit::cleanup::TestGuard;
+use cordis_testkit::e2e::{Core, build, exe_name, lib_name, run_checked};
 use serde_json::Value;
 use std::{
     fs,
     net::TcpListener,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::Command,
     thread,
     time::{Duration, Instant},
 };
-
-fn exe_name(stem: &str) -> String {
-    format!("{stem}{}", std::env::consts::EXE_SUFFIX)
-}
-
-fn lib_name(stem: &str) -> String {
-    format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -52,132 +38,14 @@ fn reserve_two_ports() -> (u16, u16) {
     (http_port, tls_port)
 }
 
-fn run_checked(command: &mut Command, log_path: &Path) -> String {
-    let output = command
-        .output()
-        .unwrap_or_else(|err| panic!("执行命令失败 {command:?}: {err}"));
-    let mut combined = output.stdout.clone();
-    combined.extend_from_slice(&output.stderr);
-    fs::write(log_path, &combined).unwrap();
-    assert!(
-        output.status.success(),
-        "命令退出失败 {command:?} ({})\n{}",
-        output.status,
-        String::from_utf8_lossy(&combined)
-    );
-    String::from_utf8(output.stdout).expect("UTF-8 命令输出")
-}
-
-fn build_artifacts(root: &Path, guard: &TestGuard, log_dir: &Path) -> PathBuf {
-    let _lock = shared_build_lock(root).expect("获取共享编译锁");
-    let target_dir = shared_target_dir(root);
-    run_checked(
-        Command::new(env!("CARGO"))
-            .current_dir(root)
-            .args([
-                "build",
-                "--locked",
-                "-p",
-                "cordis-runtime",
-                "-p",
-                "cordis-host",
-                "-p",
-                "cordis-http",
-                "--target-dir",
-            ])
-            .arg(&target_dir),
-        &log_dir.join("build-web-wss.log"),
-    );
-    let cordis_bin = exe_name("cordis");
-    let host_bin = exe_name("cordis-host");
-    let http_lib = lib_name("cordis_http");
-    snapshot_artifacts(
+fn build_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
+    build(
+        root,
         guard,
         "web-wss-bins",
-        "debug",
-        &[&cordis_bin, &host_bin, &http_lib],
+        &["cordis-http"],
+        &[&lib_name("cordis_http")],
     )
-    .expect("快照 web-wss 产物")
-}
-
-struct RunningCore(Option<Child>);
-
-impl RunningCore {
-    fn spawn(cordis_bin: &Path, work: &Path) -> Self {
-        let stdout_log = fs::File::create(work.join("core.stdout.log")).unwrap();
-        let stderr_log = fs::File::create(work.join("core.stderr.log")).unwrap();
-        let child = Command::new(cordis_bin)
-            .current_dir(work)
-            .args(["run", "--config", "cordis.toml"])
-            .stdin(Stdio::null())
-            .stdout(stdout_log)
-            .stderr(stderr_log)
-            .spawn()
-            .expect("启动 cordis 核心");
-        Self(Some(child))
-    }
-
-    fn pid(&self) -> u32 {
-        self.0.as_ref().expect("核心仍在运行").id()
-    }
-
-    fn ensure_alive(&mut self, work: &Path) {
-        if let Some(status) = self.0.as_mut().unwrap().try_wait().unwrap() {
-            panic!(
-                "cordis 提前退出 ({status})\nstdout:\n{}\nstderr:\n{}",
-                fs::read_to_string(work.join("core.stdout.log")).unwrap_or_default(),
-                fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default(),
-            );
-        }
-    }
-
-    fn terminate_and_assert_clean(&mut self, work: &Path) {
-        let child = self.0.as_mut().expect("核心仍在运行");
-        let pid = child.id();
-        #[cfg(unix)]
-        {
-            let status = Command::new("/bin/kill")
-                .args(["-TERM", &pid.to_string()])
-                .status()
-                .expect("向 cordis 发送 SIGTERM");
-            assert!(status.success(), "发送 SIGTERM 失败：{status}");
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = pid;
-            let _ = child.kill();
-        }
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if let Some(exit) = child.try_wait().unwrap() {
-                self.0 = None;
-                assert!(
-                    exit.success(),
-                    "cordis 收到 SIGTERM 后未以 0 退出 ({exit})\nstdout:\n{}\nstderr:\n{}",
-                    fs::read_to_string(work.join("core.stdout.log")).unwrap_or_default(),
-                    fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default(),
-                );
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "等待 cordis 有序退出超时\nstderr:\n{}",
-                fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default(),
-            );
-            thread::sleep(Duration::from_millis(50));
-        }
-    }
-}
-
-impl Drop for RunningCore {
-    fn drop(&mut self) {
-        if let Some(child) = &mut self.0
-            && child.try_wait().ok().flatten().is_none()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
 }
 
 const WSS_PROBE_SCRIPT: &str = r#"
@@ -677,7 +545,7 @@ fn web_lifecycle_ws_and_wss_handshake_state_and_cleanup() {
     let probe_web_dir = plugins_dir.join("web-probe/web");
     fs::create_dir_all(&probe_web_dir).unwrap();
 
-    let bins = build_artifacts(&root, &case, &work);
+    let bins = build_artifacts(&root, &case);
     let cordis_bin_name = exe_name("cordis");
     let host_bin_name = exe_name("cordis-host");
     let http_lib_name = lib_name("cordis_http");
@@ -740,14 +608,14 @@ fn web_lifecycle_ws_and_wss_handshake_state_and_cleanup() {
     );
 
     let cordis_bin = work.join(&cordis_bin_name);
-    let mut core = RunningCore::spawn(&cordis_bin, &work);
+    let mut core = Core::start(&cordis_bin, &work, "core");
     let expected_pid = core.pid();
 
     // 等待 http 与 probe 实例均进入 active
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut last_status = String::new();
     let ready = loop {
-        core.ensure_alive(&work);
+        core.ensure_alive();
         let output = Command::new(&cordis_bin)
             .current_dir(&work)
             .args(["status", "--config", "cordis.toml"])
@@ -810,7 +678,7 @@ fn web_lifecycle_ws_and_wss_handshake_state_and_cleanup() {
     // 验证断连后页面子实例已清理且核心主体保持健康
     let cleanup_deadline = Instant::now() + Duration::from_secs(10);
     let cleaned = loop {
-        core.ensure_alive(&work);
+        core.ensure_alive();
         let output = Command::new(&cordis_bin)
             .current_dir(&work)
             .args(["status", "--config", "cordis.toml"])
@@ -843,10 +711,7 @@ fn web_lifecycle_ws_and_wss_handshake_state_and_cleanup() {
     assert!(cleaned, "WebSocket 断连后未观察到干净状态");
 
     // SIGTERM 优雅关闭核心并断言退出码 0
-    core.terminate_and_assert_clean(&work);
+    core.terminate();
 
-    println!(
-        "CORDIS_WITNESS\t{{\"witness\":\"web_wss_lifecycle\",\"ws_ok\":true,\"wss_ok\":true,\"bad_origin_rejected\":true,\"disconnect_cleanup_ok\":true}}"
-    );
     case.success();
 }

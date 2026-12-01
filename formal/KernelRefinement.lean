@@ -4,8 +4,8 @@ import Scopes
 Representation and lock-boundary refinement for `FiberData`, `Scope`, and
 `Context::create_effect`. The executable structures retain fixed-width words,
 optional task/error fields, owner identities, and concrete effect lists. The
-refinement is a Lean theorem about this source-shaped adapter; the source bridge
-and its Rust-level trust boundary are documented in notes/kernel-refinement.md.
+refinement is a Lean theorem about this source-shaped adapter. It is a design
+model; the Rust source is not mechanically checked against it.
 -/
 
 namespace Cordis.KernelRefinement

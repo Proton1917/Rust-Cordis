@@ -3,184 +3,22 @@
 //! 验证 submit/status/cancel/list、失败诊断、调用方强隔离以及停机状态导出后的重启恢复。
 
 use cordis_testkit::cleanup::TestGuard;
+use cordis_testkit::e2e::{Core, build, exe_name, lib_name, python_executable, until, wait_active};
 use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-struct Running(Option<Child>);
-
-impl Running {
-    fn spawn(core_bin: &Path, work: &Path, label: &str) -> Self {
-        let stdout_log = fs::File::create(work.join(format!("core-{label}.stdout.log"))).unwrap();
-        let stderr_log = fs::File::create(work.join(format!("core-{label}.stderr.log"))).unwrap();
-        let child = Command::new(core_bin)
-            .current_dir(work)
-            .args(["run", "--config"])
-            .arg(work.join("cordis.toml"))
-            .stdin(Stdio::null())
-            .stdout(stdout_log)
-            .stderr(stderr_log)
-            .spawn()
-            .expect("启动 cordis 核心");
-        let expected_pid = child.id();
-        let mut running = Self(Some(child));
-        until(
-            "等待核心发布运行快照",
-            Duration::from_secs(30),
-            || {
-                if let Some(exit) = running.0.as_mut().unwrap().try_wait().unwrap() {
-                    panic!("核心提前退出 ({exit})，日志目录：{}", work.display());
-                }
-                let snap = read_status(work)?;
-                (snap["pid"] == expected_pid).then_some(())
-            },
-        );
-        running
-    }
-
-    fn shutdown_cleanly(&mut self, work: &Path) {
-        let child = self.0.as_mut().expect("核心进程仍在运行");
-        let pid = child.id();
-        #[cfg(unix)]
-        {
-            let status = Command::new("/bin/kill")
-                .args(["-TERM", &pid.to_string()])
-                .status()
-                .expect("向核心发送 SIGTERM");
-            assert!(status.success(), "发送 SIGTERM 失败：{status}");
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = pid;
-            let _ = child.kill();
-        }
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if let Some(exit) = child.try_wait().unwrap() {
-                self.0 = None;
-                assert!(
-                    exit.success(),
-                    "核心优雅退出失败 ({exit})，日志目录：{}",
-                    work.display()
-                );
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "等待核心优雅退出超时，日志目录：{}",
-                work.display()
-            );
-            thread::sleep(Duration::from_millis(25));
-        }
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if let Some(child) = &mut self.0
-            && child.try_wait().ok().flatten().is_none()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-fn exe_name(stem: &str) -> String {
-    format!("{stem}{}", std::env::consts::EXE_SUFFIX)
-}
-
-fn lib_name(stem: &str) -> String {
-    format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
-fn resolve_python() -> String {
-    let output = cordis_testkit::python::command()
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .expect("查询 Python 解释器");
-    assert!(
-        output.status.success(),
-        "查询 Python 失败：{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
 fn build_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
-    let _lock = cordis_testkit::build::shared_build_lock(root).unwrap();
-    let target_dir = cordis_testkit::build::shared_target_dir(root);
-    let output = Command::new(env!("CARGO"))
-        .current_dir(root)
-        .args([
-            "build",
-            "--locked",
-            "-p",
-            "cordis-runtime",
-            "-p",
-            "cordis-host",
-            "-p",
-            "cordis-jobs",
-            "--target-dir",
-        ])
-        .arg(&target_dir)
-        .output()
-        .expect("构建 jobs E2E 产物");
-    assert!(
-        output.status.success(),
-        "构建失败：\n{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let jobs_lib = lib_name("cordis_jobs");
-    cordis_testkit::build::snapshot_artifacts(
+    build(
+        root,
         guard,
         "jobs-e2e-bins",
-        "debug",
-        &["cordis", "cordis-host", &jobs_lib],
+        &["cordis-jobs"],
+        &[&lib_name("cordis_jobs")],
     )
-    .unwrap()
-}
-
-fn until<T>(description: &str, timeout: Duration, mut op: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(value) = op() {
-            return value;
-        }
-        assert!(Instant::now() < deadline, "超时：{description}");
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn read_status(work: &Path) -> Option<Value> {
-    fs::read(work.join("state/status.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-}
-
-fn wait_active(work: &Path, name: &str) {
-    until(
-        &format!("等待实例 {name} 激活"),
-        Duration::from_secs(30),
-        || {
-            let snap = read_status(work)?;
-            let inst = snap["instances"]
-                .as_array()?
-                .iter()
-                .find(|item| item["name"] == name)?;
-            (inst["state"] == "active").then_some(())
-        },
-    );
 }
 
 fn write_jobs_caller_plugin(dir: &Path, python_exe: &str, sdk_dir: &Path, work: &Path) {
@@ -282,7 +120,7 @@ fn jobs_submit_status_cancel_list_isolate_callers_and_survive_restart() {
     fs::create_dir_all(work.join("plugins")).unwrap();
 
     let bins = build_artifacts(&root, &case);
-    let python_exe = resolve_python();
+    let python_exe = python_executable();
     let sdk_dir = root.join("sdks/python").canonicalize().unwrap();
 
     let jobs_lib = lib_name("cordis_jobs");
@@ -336,7 +174,7 @@ fn jobs_submit_status_cancel_list_isolate_callers_and_survive_restart() {
     };
 
     // === 第一阶段：启动核心并验证 submit / status / failed / cancel / isolation ===
-    let mut running = Running::spawn(&core_bin, &work, "run1");
+    let mut running = Core::spawn(&core_bin, &work, "core-run1");
     wait_active(&work, "jobs");
     wait_active(&work, "caller-a");
     wait_active(&work, "caller-b");
@@ -568,13 +406,13 @@ fn jobs_submit_status_cancel_list_isolate_callers_and_survive_restart() {
     assert_eq!(cancel_b_unknown["value"], false);
 
     // === 第二阶段：优雅停机导出 jobs.state@1 并在同一 state_dir 重启 ===
-    running.shutdown_cleanly(&work);
+    running.terminate();
     assert!(
         work.join("state/jobs.state").is_file(),
         "优雅停机后应存在持久化检查点 state/jobs.state"
     );
 
-    let mut running2 = Running::spawn(&core_bin, &work, "run2");
+    let mut running2 = Core::spawn(&core_bin, &work, "core-run2");
     wait_active(&work, "jobs");
     wait_active(&work, "caller-a");
     wait_active(&work, "caller-b");
@@ -633,17 +471,6 @@ fn jobs_submit_status_cancel_list_isolate_callers_and_survive_restart() {
     assert_eq!(status_b_after["ok"], true);
     assert!(status_b_after["value"].is_null());
 
-    running2.shutdown_cleanly(&work);
-    println!(
-        "CORDIS_WITNESS\t{}",
-        json!({
-            "witness": "job_outcome",
-            "completed_ok": true,
-            "failed_ok": true,
-            "cancelled_ok": true,
-            "isolated_ok": true,
-            "restart_preserved_ok": true
-        })
-    );
+    running2.terminate();
     case.success();
 }

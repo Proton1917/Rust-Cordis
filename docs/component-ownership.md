@@ -72,8 +72,8 @@ cargo test -p cordis --lib --test epoch_context --test current_epoch
 cargo test -p cordis-web-deployment --lib --tests
 cargo test -p cordis-supervisor --lib lifecycle_realms_are_private_and_released_with_the_last_view
 cargo test -p cordis-supervisor --test manager core_owner_tracks_backend_presence_and_releases_page
-python3 tools/verify_semantics.py --evidence target/formal-semantics.json
+python3 tools/verify_semantics.py
 python3 tools/conformance_run.py --output target/conformance-report.json
 ```
 
-CI 对实际执行结果和证明分别保存证据。守卫集合、不可变缓存和准入条件的数学关系由 Lean 检查；Rust 锁、字段读取、引用计数、回调执行和外部协议的实现对应关系继续由源码审查与真实回归支持，具体证明义务列在[形式化语义](formal-semantics.md#实现精化义务)。
+守卫集合、不可变缓存和准入条件的数学关系由 Lean 模型描述；Rust 锁、字段读取、引用计数、回调执行和外部协议由源码审查与真实回归测试保证，见[形式化语义](formal-semantics.md)。

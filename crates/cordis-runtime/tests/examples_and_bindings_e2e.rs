@@ -5,15 +5,13 @@
 //!   轮询 `cordis status` 确认所有声明实例进入 `active`，发送 `SIGTERM` 并断言退出码为 0。
 //! - Part C: 用 `node --check` 逐一验证 `examples/web` 的 5 个 JS/MJS 模块源码语法。
 
-use cordis_testkit::{
-    build::{shared_build_lock, shared_target_dir, snapshot_artifacts},
-    cleanup::TestGuard,
-};
+use cordis_testkit::cleanup::TestGuard;
+use cordis_testkit::e2e::{Core, build, lib_name, run_checked};
 use serde_json::Value;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::Command,
     thread,
     time::{Duration, Instant},
 };
@@ -42,14 +40,6 @@ fn exe_name(stem: &str) -> String {
     format!("{stem}{}", std::env::consts::EXE_SUFFIX)
 }
 
-fn lib_name(stem: &str) -> String {
-    format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -57,148 +47,19 @@ fn workspace_root() -> PathBuf {
         .expect("解析工作区根目录")
 }
 
-fn run_checked(command: &mut Command, log_path: &Path) -> String {
-    let output = command
-        .output()
-        .unwrap_or_else(|err| panic!("执行命令失败 {command:?}: {err}"));
-    let mut combined = output.stdout.clone();
-    combined.extend_from_slice(&output.stderr);
-    fs::write(log_path, &combined).unwrap();
-    assert!(
-        output.status.success(),
-        "命令退出失败 {command:?} ({})\n{}",
-        output.status,
-        String::from_utf8_lossy(&combined)
-    );
-    String::from_utf8(output.stdout).expect("UTF-8 命令输出")
-}
-
-fn build_artifacts(root: &Path, guard: &TestGuard, log_dir: &Path) -> PathBuf {
-    let _lock = shared_build_lock(root).expect("获取共享编译锁");
-    let target_dir = shared_target_dir(root);
-    run_checked(
-        Command::new(env!("CARGO"))
-            .current_dir(root)
-            .args([
-                "build",
-                "--locked",
-                "-p",
-                "cordis-runtime",
-                "-p",
-                "cordis-dev",
-                "-p",
-                "cordis-host",
-                "-p",
-                "kv-file",
-                "-p",
-                "counter",
-                "-p",
-                "console-log",
-                "--target-dir",
-            ])
-            .arg(&target_dir),
-        &log_dir.join("build-artifacts.log"),
-    );
-    let cordis_bin = exe_name("cordis");
-    let cordis_dev_bin = exe_name("cordis-dev");
-    let host_bin = exe_name("cordis-host");
-    let kv_lib = lib_name("kv_file");
-    let counter_lib = lib_name("counter");
-    let console_lib = lib_name("console_log");
-    snapshot_artifacts(
+fn build_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
+    build(
+        root,
         guard,
         "examples-bindings-bins",
-        "debug",
+        &["cordis-dev", "kv-file", "counter", "console-log"],
         &[
-            &cordis_bin,
-            &cordis_dev_bin,
-            &host_bin,
-            &kv_lib,
-            &counter_lib,
-            &console_lib,
+            &lib_name("kv_file"),
+            &lib_name("counter"),
+            &lib_name("console_log"),
+            &exe_name("cordis-dev"),
         ],
     )
-    .expect("快照示例与绑定产物")
-}
-
-struct RunningCore(Option<Child>);
-
-impl RunningCore {
-    fn spawn(cordis_bin: &Path, work: &Path) -> Self {
-        let stdout_log = fs::File::create(work.join("core.stdout.log")).unwrap();
-        let stderr_log = fs::File::create(work.join("core.stderr.log")).unwrap();
-        let child = Command::new(cordis_bin)
-            .current_dir(work)
-            .args(["run", "--config", "cordis.toml"])
-            .stdin(Stdio::null())
-            .stdout(stdout_log)
-            .stderr(stderr_log)
-            .spawn()
-            .expect("启动 examples/native 核心");
-        Self(Some(child))
-    }
-
-    fn pid(&self) -> u32 {
-        self.0.as_ref().expect("核心仍在运行").id()
-    }
-
-    fn ensure_alive(&mut self, work: &Path) {
-        if let Some(status) = self.0.as_mut().unwrap().try_wait().unwrap() {
-            panic!(
-                "cordis 提前退出 ({status})\nstdout:\n{}\nstderr:\n{}",
-                fs::read_to_string(work.join("core.stdout.log")).unwrap_or_default(),
-                fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default(),
-            );
-        }
-    }
-
-    fn terminate_and_assert_clean(&mut self, work: &Path) {
-        let child = self.0.as_mut().expect("核心仍在运行");
-        let pid = child.id();
-        #[cfg(unix)]
-        {
-            let status = Command::new("/bin/kill")
-                .args(["-TERM", &pid.to_string()])
-                .status()
-                .expect("向 cordis 发送 SIGTERM");
-            assert!(status.success(), "发送 SIGTERM 失败：{status}");
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = pid;
-            let _ = child.kill();
-        }
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if let Some(exit) = child.try_wait().unwrap() {
-                self.0 = None;
-                assert!(
-                    exit.success(),
-                    "cordis 收到 SIGTERM 后未以 0 退出 ({exit})\nstdout:\n{}\nstderr:\n{}",
-                    fs::read_to_string(work.join("core.stdout.log")).unwrap_or_default(),
-                    fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default(),
-                );
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "等待 cordis 有序退出超时\nstderr:\n{}",
-                fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default(),
-            );
-            thread::sleep(Duration::from_millis(50));
-        }
-    }
-}
-
-impl Drop for RunningCore {
-    fn drop(&mut self) {
-        if let Some(child) = &mut self.0
-            && child.try_wait().ok().flatten().is_none()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
 }
 
 #[test]
@@ -214,7 +75,7 @@ fn examples_and_all_wit_bindings_build_and_verify() {
     fs::create_dir_all(&idl_dir).unwrap();
     fs::create_dir_all(native_dir.join("plugins")).unwrap();
 
-    let bins = build_artifacts(&root, &case, &work);
+    let bins = build_artifacts(&root, &case);
     let cordis_dev_bin = bins.join(exe_name("cordis-dev"));
 
     // Part A: 全部 9 份公开 WIT 包三语言代码生成与校验
@@ -324,13 +185,13 @@ fn examples_and_all_wit_bindings_build_and_verify() {
     }
 
     let native_cordis = native_dir.join(&cordis_bin_name);
-    let mut core = RunningCore::spawn(&native_cordis, &native_dir);
+    let mut core = Core::start(&native_cordis, &native_dir, "core");
     let expected_pid = core.pid();
 
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut last_status_output = String::new();
     let all_active = loop {
-        core.ensure_alive(&native_dir);
+        core.ensure_alive();
         let output = Command::new(&native_cordis)
             .current_dir(&native_dir)
             .args(["status", "--config", "cordis.toml"])
@@ -370,7 +231,7 @@ fn examples_and_all_wit_bindings_build_and_verify() {
 
     // 让 counter 至少执行一个周期，再以 SIGTERM 优雅退出并断言退出码 0
     thread::sleep(Duration::from_millis(250));
-    core.terminate_and_assert_clean(&native_dir);
+    core.terminate();
 
     // Part C: examples/web 源码模块语法校验
     for (idx, rel_path) in WEB_MODULES.iter().enumerate() {
@@ -389,8 +250,5 @@ fn examples_and_all_wit_bindings_build_and_verify() {
         );
     }
 
-    println!(
-        "CORDIS_WITNESS\t{{\"witness\":\"examples_and_bindings\",\"wit_packages_checked\":9,\"native_example_ok\":true,\"web_modules_ok\":true}}"
-    );
     case.success();
 }

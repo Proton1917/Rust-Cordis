@@ -136,7 +136,7 @@ E1 做完后，E2 和 E3 互不依赖，可以按顺序做，也可以并行；E
 
 ## 每个阶段的检查要求
 
-1. **动工前先跑 Lean 4 证明检查：** 执行 `conda run -n base python tools/verify_semantics.py --evidence target/formal-semantics.json`，确认当前基线全部通过再改代码。
+1. **动工前先跑 Lean 4 检查：** 执行 `conda run -n base python tools/verify_semantics.py`，确认 Lean 模型能构建、生成文件一致再改代码。
 2. **三端保持全绿：** macOS、Windows、Linux 都要通过 `cargo clippy --workspace --all-targets -- -D warnings`、Rust 测试和 Python/TS SDK 测试。
 3. **收尾复验：** 合并前再跑一次 `tools/verify_semantics.py` 和 `tools/conformance_run.py`（174 项上游行为核对），确认没有回归。
 4. **保持代码简洁：** 不加多余的文本脱敏或重复封装；安全边界留在文件权限/ACL、`caller(metadata)` 和协议预算这些真正掌握事实的地方。

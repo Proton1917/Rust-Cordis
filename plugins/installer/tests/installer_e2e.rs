@@ -12,6 +12,7 @@
 
 use axum::{Router, extract::Path as AxumPath, http::StatusCode, routing::get};
 use cordis_testkit::cleanup::TestGuard;
+use cordis_testkit::e2e::{exe_name, lib_name, read_status};
 use cordis_types::{
     ArtifactKind, REGISTRY_SCHEMA_V1, RegistryArtifact, RegistryIndex, RegistryPlugin,
     RegistryVersion,
@@ -204,24 +205,6 @@ fn build_workspace_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
         &["cordis", "cordis-host", &kv_lib, &inst_lib],
     )
     .unwrap()
-}
-
-fn exe_name(stem: &str) -> String {
-    format!("{stem}{}", std::env::consts::EXE_SUFFIX)
-}
-
-fn lib_name(stem: &str) -> String {
-    format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
-fn read_status(work: &Path) -> Option<Value> {
-    fs::read(work.join("state/status.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
 }
 
 async fn wait_active(running: &mut Running, work: &Path, name: &str) {
@@ -1021,18 +1004,6 @@ run(
     assert_eq!(
         after_uninstall_call["code"], 4,
         "卸载后缺席服务应返回错误码 4：{after_uninstall_call}"
-    );
-
-    println!(
-        "CORDIS_WITNESS\t{}",
-        json!({
-            "witness": "installer_full",
-            "sync_error_preserved": true,
-            "install_callable": true,
-            "upgrade_callable": true,
-            "rollback_restored": true,
-            "uninstall_unresolvable": true
-        })
     );
 
     drop(running);

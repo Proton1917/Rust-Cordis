@@ -3,108 +3,22 @@
 //! 验证非法块长拒绝、提前取消释放流资源后无句柄泄漏，以及核心有序退出。
 
 use cordis_testkit::cleanup::TestGuard;
+use cordis_testkit::e2e::{Core, build, exe_name, lib_name, python_executable};
 use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
-struct Running(Option<Child>);
-
-impl Running {
-    fn finish(&mut self, work: &Path) {
-        let mut child = self.0.take().expect("核心进程句柄");
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                assert!(
-                    status.success(),
-                    "cordis 退出异常：{status}\nstderr:\n{}",
-                    fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
-                );
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "等待 cordis 有序退出超时\nstderr:\n{}",
-                fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
-            );
-            std::thread::sleep(Duration::from_millis(25));
-        }
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if let Some(child) = &mut self.0
-            && child.try_wait().ok().flatten().is_none()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-fn exe_name(stem: &str) -> String {
-    format!("{stem}{}", std::env::consts::EXE_SUFFIX)
-}
-
-fn lib_name(stem: &str) -> String {
-    format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
-fn resolve_python() -> String {
-    let output = cordis_testkit::python::command()
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .expect("查询 Python 解释器");
-    assert!(
-        output.status.success(),
-        "查询 Python 失败：{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
 fn build_artifacts(root: &Path, guard: &TestGuard) -> PathBuf {
-    let _lock = cordis_testkit::build::shared_build_lock(root).unwrap();
-    let target_dir = cordis_testkit::build::shared_target_dir(root);
-    let output = Command::new(env!("CARGO"))
-        .current_dir(root)
-        .args([
-            "build",
-            "--locked",
-            "-p",
-            "cordis-runtime",
-            "-p",
-            "cordis-host",
-            "-p",
-            "cordis-llm-mock",
-            "--target-dir",
-        ])
-        .arg(&target_dir)
-        .output()
-        .expect("构建 LLM E2E 产物");
-    assert!(
-        output.status.success(),
-        "构建失败：\n{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let llm_lib = lib_name("cordis_llm_mock");
-    cordis_testkit::build::snapshot_artifacts(
+    build(
+        root,
         guard,
         "llm-streaming-bins",
-        "debug",
-        &["cordis", "cordis-host", &llm_lib],
+        &["cordis-llm-mock"],
+        &[&lib_name("cordis_llm_mock")],
     )
-    .unwrap()
 }
 
 #[tokio::test]
@@ -118,7 +32,7 @@ async fn llm_complete_and_stream_complete_match_and_release_cancelled_streams() 
     fs::create_dir_all(work.join("plugins")).unwrap();
 
     let bins = build_artifacts(&root, &case);
-    let python_exe = resolve_python();
+    let python_exe = python_executable();
     let sdk_dir = root.join("sdks/python").canonicalize().unwrap();
 
     let llm_lib = lib_name("cordis_llm_mock");
@@ -287,27 +201,11 @@ run(
     fs::write(work.join("cordis.toml"), cordis_toml).unwrap();
 
     let core_bin = bins.join(exe_name("cordis"));
-    let stdout_log = fs::File::create(work.join("core.stdout.log")).unwrap();
-    let stderr_log = fs::File::create(work.join("core.stderr.log")).unwrap();
-    let mut running = Running(Some(
-        Command::new(&core_bin)
-            .current_dir(&work)
-            .arg("run")
-            .stdin(Stdio::null())
-            .stdout(stdout_log)
-            .stderr(stderr_log)
-            .spawn()
-            .expect("启动 cordis 核心"),
-    ));
+    let mut running = Core::start(&core_bin, &work, "core");
 
     let deadline = Instant::now() + Duration::from_secs(30);
     while !report_path.is_file() {
-        if let Some(status) = running.0.as_mut().unwrap().try_wait().unwrap() {
-            panic!(
-                "cordis 在报告生成前退出：{status}\nstderr:\n{}",
-                fs::read_to_string(work.join("core.stderr.log")).unwrap_or_default()
-            );
-        }
+        running.ensure_alive();
         assert!(
             Instant::now() < deadline,
             "等待 LLM 消费报告超时\nstderr:\n{}",
@@ -316,7 +214,7 @@ run(
         tokio::time::sleep(Duration::from_millis(40)).await;
     }
 
-    running.finish(&work);
+    running.wait_exit();
 
     let report: Value = serde_json::from_slice(&fs::read(&report_path).unwrap()).unwrap();
     let sync_content = report["sync_full"]["content"].as_str().unwrap();
@@ -354,13 +252,5 @@ run(
     assert_eq!(report["after_cancel_sync"]["content"], sync_content);
     assert_eq!(report["after_cancel_stream"], sync_content);
 
-    let witness = json!({
-        "witness": "llm_streaming",
-        "sync_content": sync_content,
-        "stream_content": stream_content,
-        "chunks": chunks,
-        "early_cancel_ok": true,
-    });
-    println!("CORDIS_WITNESS\t{witness}");
     case.success();
 }

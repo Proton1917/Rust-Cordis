@@ -7,8 +7,7 @@ no load/unload observation. The shared domain is a live, unsuspended owner;
 unload completion has drained its effects. JavaScript identity comparisons are
 supplied as exact equality facts (finite numeric identities stay in the exact
 integer range). Promise scheduling, object layout and string serialization are
-connected by the pinned-source probe and conformance suite, not assumed proved
-as JavaScript language semantics here.
+covered by the conformance suite, not proved as JavaScript language semantics.
 -/
 
 namespace Cordis.Upstream

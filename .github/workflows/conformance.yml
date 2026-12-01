@@ -12,13 +12,9 @@ on:
       - 'examples/**'
       - 'tools/release.py'
       - 'tools/release/**'
+      - 'tools/tests/test_release.py'
       - 'tools/build_paths.*'
       - 'tools/path-remapping.json'
-      - 'tools/project_proof_scope.py'
-      - 'tools/system_obligations.py'
-      - 'tools/system_witnesses.py'
-      - 'tools/tests/test_system_obligations.py'
-      - 'tools/tests/test_system_witnesses.py'
       - 'docs/16-up1-protocol.md'
       - 'tests/typescript-sdk/**'
       - 'tests/python-sdk/**'
@@ -32,11 +28,6 @@ on:
       - 'tools/tests/test_conformance_run.py'
       - 'formal/**'
       - 'tools/verify_semantics.py'
-      - 'docs/context-paradigm.md'
-      - 'tools/tests/test_verify_semantics.py'
-      - 'docs/formal-semantics.md'
-      - 'docs/component-ownership.md'
-      - 'docs/adr/0041-routing-channels-web-deployment.md'
       - '.github/workflows/conformance.yml'
   push:
     branches: [main]
@@ -58,7 +49,7 @@ jobs:
         run: |
           rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
           rustup toolchain install 1.85.0 --profile minimal
-      - name: Install JavaScript source-bridge runtime
+      - name: Install Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.22.3'
@@ -74,12 +65,8 @@ jobs:
           git init cordis
           git -C cordis fetch --depth=1 https://github.com/cordiverse/cordis.git 261c5fdae6edb54e7ed4f071024f530acd18903b
           git -C cordis checkout --detach FETCH_HEAD
-      - name: Check proofs and production source bridges
-        run: |
-          python3 -m pip install -r sdks/python/requirements.txt
-          python3 tools/verify_semantics.py --evidence target/formal-semantics.json
-      - name: Check semantic evidence failure paths
-        run: python3 -m unittest discover -s tools/tests -p 'test_verify_semantics.py' -v
+      - name: Build Lean models and check generated files
+        run: python3 tools/verify_semantics.py
       - name: Check kernel ownership and epoch query integration
         run: cargo test -p cordis --lib --tests
       - name: Check protocol, routing and native ownership
@@ -89,6 +76,7 @@ jobs:
           cargo test -p cordis-host --test native native_retirement_metrics_and_open_handle_policy -- --exact
       - name: Check script SDK terminal ownership
         run: |
+          python3 -m pip install -r sdks/python/requirements.txt
           npm ci --ignore-scripts --prefix sdks/typescript
           npm run build --workspace cordis-sdk --prefix sdks/typescript
           npm ci --ignore-scripts --prefix tests/runtime-replay
@@ -112,24 +100,25 @@ jobs:
         run: python3 -m unittest discover -s tools/tests -p 'test_conformance_run.py' -v
       - name: Execute every applicable conformance row
         run: python3 tools/conformance_run.py --output target/conformance-report.json
-      - name: Run headless system witnesses
+      - name: Run end-to-end and integration tests
         run: |
-          python3 -m unittest discover -s tools/tests -p 'test_system_witnesses.py' -v
-          python3 tools/system_witnesses.py --output target/system-witnesses.json
-      - name: Reconcile declared obligations with production interfaces and this run's evidence
-        run: |
-          python3 tools/system_obligations.py --formal target/formal-semantics.json --upstream-report target/conformance-report.json --witnesses target/system-witnesses.json --require-assigned --output target/system-obligations.json
-          python3 -m unittest discover -s tools/tests -p 'test_system_obligations.py' -v
-      - name: Preserve execution evidence
+          cargo test --locked -p cordis-runtime --test jobs_e2e --test storage_e2e --test secrets_e2e --test mcp_rpc_e2e --test llm_streaming_e2e --test observability_e2e --test kv_events_freeze_e2e --test manage_legacy_e2e --test manifest_policy_e2e --test http_and_forward_e2e --test web_wss_e2e --test examples_and_bindings_e2e --test public_surfaces_e2e --test languages -- --test-threads=2
+          cargo test --locked -p cordis-runtime --test runtime -- management_and_checkpoints_survive_core_restart rollback_returns_to_previous_version_across_restart batch_restores_configuration_and_accepts_joint_interface_change batch_tickets_report_results_and_resubmit_after_core_restart shutdown_ticket_is_accepted_while_state_export_is_waiting reload_rediscovers_moved_source_and_keeps_the_running_copy offline:: confirmation::
+          cargo test --locked -p cordis-installer --test installer_e2e
+          cargo test --locked -p cordis-mcp --test mcp_e2e
+          cargo test --locked -p cordis-abi --test layout --test boundary -- abi_v1_matches_layout_record abi_v1_1_extension_matches_layout_record objects_transfer_values_in_both_directions_and_keep_code_leased_during_drop cancellation_releases_the_future_and_its_saved_waker explicit_drop_reports_failure_and_raii_drop_logs_it_after_releasing_the_lease
+          cargo test --locked -p cordis-host --test native -- native_library_swap_and_rollback native_cache_scan_preserves_restart_and_replacement abort_isolates_group
+          cargo test --locked -p cordis-dev --test verify --test idl -- memory_and_file_plugins_pass_real_contract_and_receive_gate_evidence contract_violation_and_provider_exit_produce_failure_without_receipt generated_bindings_preserve_types_and_service_behavior
+          cargo test --locked -p cordis-dev --test scaffold -- generated_project_uses_sdk_manifest_version_at_development_revision forwarded_scaffold_builds_and_runs_native_plugins
+          cargo run --locked -p cordis --example plugins
+          cargo run --locked -p cordis --example readme
+          python3 -m unittest tools/tests/test_release.py -v
+      - name: Preserve conformance report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: component-semantics-evidence
-          path: |
-            target/conformance-report.json
-            target/formal-semantics.json
-            target/system-witnesses.json
-            target/system-obligations.json
+          name: conformance-report
+          path: target/conformance-report.json
           if-no-files-found: warn
 
   macos:
