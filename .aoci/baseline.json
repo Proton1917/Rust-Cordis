@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-12-01T07:23:41Z",
+  "updated_at": "2026-12-01T08:38:33Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "ce7c7bdb7c8bff5a295192bfb4aca1fe2d73bba87afb0c173aed4057d711eefc",
-      "size": 198208,
-      "normalized_sha256": "ce7c7bdb7c8bff5a295192bfb4aca1fe2d73bba87afb0c173aed4057d711eefc"
+      "sha256": "69b4864584ed2c9abec6bdaac3868e7d9955ecfafb0feb2687a540b8fec03788",
+      "size": 198616,
+      "normalized_sha256": "69b4864584ed2c9abec6bdaac3868e7d9955ecfafb0feb2687a540b8fec03788"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1085,9 +1085,9 @@
     },
     "crates/cordis-runtime/src/catalog.rs": {
       "role": "index",
-      "sha256": "2ad48b04d06f547812f354f561b67d34084060922ec55bf844bef6de8a52c423",
-      "size": 12399,
-      "normalized_sha256": "2ad48b04d06f547812f354f561b67d34084060922ec55bf844bef6de8a52c423"
+      "sha256": "e64935057429f39cbc8b837c190b9fa9bbd98c432ff8696c626c808f4af703d1",
+      "size": 15142,
+      "normalized_sha256": "e64935057429f39cbc8b837c190b9fa9bbd98c432ff8696c626c808f4af703d1"
     },
     "crates/cordis-runtime/src/cli.rs": {
       "role": "index",
@@ -2381,9 +2381,9 @@
     },
     "docs/PROGRESS.md": {
       "role": "index",
-      "sha256": "743a95a90461819e9f6bdd5818514e617bc82bbcb65ca21b3e26938a1a03368a",
-      "size": 5544,
-      "normalized_sha256": "743a95a90461819e9f6bdd5818514e617bc82bbcb65ca21b3e26938a1a03368a"
+      "sha256": "9ae20908388902de7b47811fc7830faabf662129d081458782a13a24e4326785",
+      "size": 5861,
+      "normalized_sha256": "9ae20908388902de7b47811fc7830faabf662129d081458782a13a24e4326785"
     },
     "docs/abi/v1-layout.txt": {
       "role": "index",
@@ -6343,9 +6343,9 @@
     },
     "tools/release.py": {
       "role": "index",
-      "sha256": "1a60f29f7c56b68d3043f1394c664c51a77ab0d5054d5652340796b23d2bc7dd",
-      "size": 16294,
-      "normalized_sha256": "1a60f29f7c56b68d3043f1394c664c51a77ab0d5054d5652340796b23d2bc7dd"
+      "sha256": "02256dfdfa22fb9abd17cb77fc05f7f0150415d85613c11be28e25a5e97b7787",
+      "size": 16340,
+      "normalized_sha256": "02256dfdfa22fb9abd17cb77fc05f7f0150415d85613c11be28e25a5e97b7787"
     },
     "tools/release/README.md": {
       "role": "index",
@@ -6355,9 +6355,9 @@
     },
     "tools/release/cordis.toml": {
       "role": "index",
-      "sha256": "c661603b3080e7e5c7cfe7fe8e6692153786518687a40e05c6fb89fc4ee545f8",
-      "size": 178,
-      "normalized_sha256": "c661603b3080e7e5c7cfe7fe8e6692153786518687a40e05c6fb89fc4ee545f8"
+      "sha256": "1d5f31339e442dbfbc9b00d4b12d7eaf9fb8552cbb713c19f0091159b5f09282",
+      "size": 212,
+      "normalized_sha256": "1d5f31339e442dbfbc9b00d4b12d7eaf9fb8552cbb713c19f0091159b5f09282"
     },
     "tools/release/smoke.py": {
       "role": "index",

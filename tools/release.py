@@ -112,7 +112,8 @@ def render_release_config(target: str) -> str:
     http_lib = library_filename("cordis_http", target)
     return (
         "[runtime]\n"
-        'plugin_dir = "plugins"\n'
+        'plugin_dir = ".cordis/plugins"\n'
+        'source_dirs = ["plugins"]\n'
         "checkpoint_ms = 1000\n\n"
         "[instance.http]\n"
         f'plugin = "{http_lib}"\n'

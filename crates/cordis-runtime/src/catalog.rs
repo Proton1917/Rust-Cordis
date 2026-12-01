@@ -12,7 +12,7 @@ use cordis_supervisor::{
     manager::{GroupSpec, RestartPolicy},
 };
 use cordis_up::payload;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
@@ -233,7 +233,44 @@ async fn inspect_source(
     })
 }
 
-/// DOC-15 Q0、CP-4：描述符来自受限宿主子进程，截止时间和输出上限由进程层执行。
+/// 文件身份：大小、修改时间与 inode 都相同时视为同一份字节。
+#[derive(PartialEq, Serialize, Deserialize)]
+struct FileStamp {
+    len: u64,
+    modified_ns: u128,
+    inode: u64,
+}
+
+impl FileStamp {
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = fs::metadata(path).ok()?;
+        let modified_ns = metadata
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_nanos();
+        #[cfg(unix)]
+        let inode = std::os::unix::fs::MetadataExt::ino(&metadata);
+        #[cfg(not(unix))]
+        let inode = 0;
+        Some(Self {
+            len: metadata.len(),
+            modified_ns,
+            inode,
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Described {
+    library: FileStamp,
+    host: FileStamp,
+    descriptor: payload::Plugin,
+}
+
+/// 重启时复用描述符：库文件与宿主程序都未变化时跳过探测子进程。
+/// macOS 首次加载每份新复制的库都要做签名评估，逐个探测会显著拖慢启动。
 async fn native_description(
     library: &Path,
     directory: &Path,
@@ -241,6 +278,49 @@ async fn native_description(
     locations: &Locations,
 ) -> Result<payload::Plugin> {
     let host = cli::executable("cordis-host")?;
+    let cache = (!options.require_verified)
+        .then(|| locations.cache.join("discovery").join("descriptions.json"));
+    let stamps = FileStamp::of(library).zip(FileStamp::of(&host));
+    let key = library.to_string_lossy().into_owned();
+    let mut known: BTreeMap<String, Described> = cache
+        .as_deref()
+        .and_then(|path| fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    if let (Some((library_stamp, host_stamp)), Some(hit)) = (&stamps, known.get(&key))
+        && hit.library == *library_stamp
+        && hit.host == *host_stamp
+    {
+        return Ok(hit.descriptor.clone());
+    }
+    let descriptor = probe_description(&host, library, directory, options, locations).await?;
+    if let (Some(path), Some((library_stamp, host_stamp))) = (cache, stamps) {
+        known.retain(|name, _| Path::new(name).exists());
+        known.insert(
+            key,
+            Described {
+                library: library_stamp,
+                host: host_stamp,
+                descriptor: descriptor.clone(),
+            },
+        );
+        // 缓存只影响下次启动速度；写入失败时下次重新探测。
+        let _ = fs::create_dir_all(path.parent().expect("discovery directory"))
+            .map_err(io_error)
+            .and_then(|()| serde_json::to_vec(&known).map_err(parameter))
+            .and_then(|bytes| storage::write(&path, &bytes));
+    }
+    Ok(descriptor)
+}
+
+/// DOC-15 Q0、CP-4：描述符来自受限宿主子进程，截止时间和输出上限由进程层执行。
+async fn probe_description(
+    host: &Path,
+    library: &Path,
+    directory: &Path,
+    options: &RuntimeSettings,
+    locations: &Locations,
+) -> Result<payload::Plugin> {
     let mut command = vec![
         host.to_string_lossy().into_owned(),
         "--describe".into(),
