@@ -965,7 +965,7 @@ summary.json[TQ5T]: F:汇总 Rust 用例、跨语言契约、静态检查及验�
 
 ===/<repository>/.github/workflows/===
 ci-cross-platform.yml[TQ6S]: F:在三平台构建、运行工作区与多语言回归，并从安装后的发行包读取 HTTP 首页 | R:code:tools/release.py,code:tools/release/smoke.py,code:scripts/install.sh,code:scripts/install.ps1 | A:verify | S:各平台上传本作业实际安装及启动过的归档，脚手架另用同一次安装的开发工具执行
-conformance.yml[TQ6S]: F:构建 Lean 模型并核对生成文件，执行内核、协议、SDK、上游一致性矩阵、端到端与集成测试及格式和 Clippy 检查 | R:code:tools/verify_semantics.py,code:tools/conformance_run.py,code:crates/cordis-testkit/src/e2e.rs | A:conformance,macos | S:Linux 作业固定上游修订并上传一致性报告；非端到端目标按具名用例筛选，沿用原有选择范围
+conformance.yml[TQ6S]: F:构建 Lean 模型并核对生成文件，执行内核、协议、SDK、上游一致性矩阵、端到端与集成测试及格式和 Clippy 检查 | R:code:tools/verify_semantics.py,code:tools/conformance_run.py,code:crates/cordis-testkit/src/e2e.rs | A:conformance,macos | S:Linux 作业固定上游修订并上传一致性报告；Python SDK 依赖在 SDK 测试前安装；非端到端目标按具名用例筛选，沿用原有选择范围
 release.yml[OV6S]: F:响应标签与手动触发构建三端发行包、校验公开 SDK 打包并聚合 SHA256SUMS 发布 GitHub Release | R:code:tools/release.py,code:Cargo.toml | A:build,verify-sdks,publish | S:采用静态 bash 默认 shell，公开 Rust SDK 单次多包干跑打包，仅标签推送创建正式 Release
 runtime-ownership.yml[TQ6T]: F:执行运行时库测试及真实进程的离线所有权回归并发布日志 | R:code:tools/conformance_run.py,code:crates/cordis-runtime/src/runtime.rs | A:ownership | S:检查五项具名离线用例均实际通过，空库测试清单视为证据失败
 

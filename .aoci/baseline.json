@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-12-01T05:40:26Z",
+  "updated_at": "2026-12-01T06:27:16Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -17,9 +17,9 @@
     },
     ".github/workflows/conformance.yml": {
       "role": "index",
-      "sha256": "a4af8dd9224e6b3bfd74d48b8a6a7365f38b49f63fb9a51849cb43f301ca27bd",
+      "sha256": "6bec01768d6967708c961043cba74f1f68ce5403eaf29a51ae2b54d952add2e1",
       "size": 7579,
-      "normalized_sha256": "a4af8dd9224e6b3bfd74d48b8a6a7365f38b49f63fb9a51849cb43f301ca27bd"
+      "normalized_sha256": "6bec01768d6967708c961043cba74f1f68ce5403eaf29a51ae2b54d952add2e1"
     },
     ".github/workflows/release.yml": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "6f2baf9949ca923430d43d8c07267869f16ad0dab0460ed92a5d2e6b1d7714a8",
-      "size": 197900,
-      "normalized_sha256": "6f2baf9949ca923430d43d8c07267869f16ad0dab0460ed92a5d2e6b1d7714a8"
+      "sha256": "44da42b8c1c65c2be31ca97bd1e7b06aeb9a2fe9b64755b7e732a9b909e407f5",
+      "size": 197943,
+      "normalized_sha256": "44da42b8c1c65c2be31ca97bd1e7b06aeb9a2fe9b64755b7e732a9b909e407f5"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1295,9 +1295,9 @@
     },
     "crates/cordis-runtime/tests/languages.rs": {
       "role": "observe",
-      "sha256": "03ff5f3de3ec71bce9b9f9d80087346b5e883cc36a6670eb357dbfeea6e3b6e1",
-      "size": 6483,
-      "normalized_sha256": "03ff5f3de3ec71bce9b9f9d80087346b5e883cc36a6670eb357dbfeea6e3b6e1"
+      "sha256": "b3085e6a4bee8e95f311008b13159e9e6b5c4b48c433d5d18635284bcca54b57",
+      "size": 6421,
+      "normalized_sha256": "b3085e6a4bee8e95f311008b13159e9e6b5c4b48c433d5d18635284bcca54b57"
     },
     "crates/cordis-runtime/tests/llm_streaming_e2e.rs": {
       "role": "observe",
@@ -1385,9 +1385,9 @@
     },
     "crates/cordis-runtime/tests/secrets_e2e.rs": {
       "role": "observe",
-      "sha256": "83e82103de6598bff044e9ce6da6655a24d8eb4d08cd6c44adcbb4826e3ec49f",
-      "size": 15297,
-      "normalized_sha256": "83e82103de6598bff044e9ce6da6655a24d8eb4d08cd6c44adcbb4826e3ec49f"
+      "sha256": "6af95ce7f2416288aabb3a8193a047cb0c06be23e4db3c2e8669656f4ab83d42",
+      "size": 15330,
+      "normalized_sha256": "6af95ce7f2416288aabb3a8193a047cb0c06be23e4db3c2e8669656f4ab83d42"
     },
     "crates/cordis-runtime/tests/skill_examples.rs": {
       "role": "observe",
