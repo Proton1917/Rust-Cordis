@@ -69,7 +69,7 @@ testing.rs[TQ5M]: F:通过 C ABI 回环函数表将 SDK 操作交给测试后端
 Cargo.toml[FV3T]: F:定义通道桥接 crate 的 UP/1、同步和异步 I/O 依赖 | R:code:crates/cordis-channels/src/lib.rs | A:- | S:-
 
 ===/<repository>/crates/cordis-channels/src/===
-lib.rs[MN7M]: F:为获准物理连接建立受限的逻辑通道并转发原始 CBOR 帧 | R:code:crates/cordis-up/src/payload.rs,code:crates/cordis-host/src/forward.rs | A:Channels::authorize,Channels::open,Channels::frame,Channels::revoke | S:页面连接预算按转发方独立计算，撤销授权会关闭所属通道
+lib.rs[MN7L]: F:为获准物理连接建立受限的逻辑通道并转发原始 CBOR 帧，附带通道协议边界单元测试 | R:code:crates/cordis-up/src/payload.rs,code:crates/cordis-host/src/forward.rs | A:Channels::authorize,Channels::open,Channels::frame,Channels::revoke | S:页面连接预算按转发方独立计算，未授权返回 code 9、非单调编号返回 code 2、超配额返回 code 8，撤销授权会关闭所属通道
 
 ===/<repository>/crates/cordis-contract/===
 Cargo.toml[FV3T]: F:配置公开可发布的原生契约套件辅助库元数据及 SDK 依赖 | R:code:crates/cordis-contract/src/lib.rs | A:publish=true | S:-
@@ -268,7 +268,7 @@ manager.rs[RE8L]: F:持有监管目录和结构变更队列，统一协调部署
 ===/<repository>/crates/cordis-supervisor/src/manager/===
 batch.rs[AW9L]: F:提供统一部署事务入口与批次索引，协调预检、冻结、切换、提交窗口与回滚 | R:code:crates/cordis-supervisor/src/manager/batch/prepare.rs,code:crates/cordis-supervisor/src/manager/batch/apply.rs,code:crates/cordis-supervisor/src/manager/lifecycle.rs | A:BatchInstance,BatchReplacement,BatchCommit,BatchFailure,DeploymentDecision | S:批次索引统一实例身份与存续分组；原资源保留到决定明确，拒绝由原批次恢复，恢复失败保留两代
 generation.rs[RE8L]: F:管理加载代、远端效应、插件描述符及该代的上下文绑定 | R:code:crates/cordis-supervisor/src/manager/instance.rs,code:crates/cordis/src/context.rs,code:crates/cordis-up/src/payload.rs | A:Generation,RemoteComponent,RemoteEffect | S:捕获纪元由绑定 Context 持有，准入由内核决定；不可变配置及继承状态由加载代共享
-handlers.rs[IN8L]: F:分派连接上的服务、效应、视图及资源操作，拥有式拆解调用参数并支持按效应作用域撤回服务 | R:code:crates/cordis-supervisor/src/manager/routing.rs,code:crates/cordis-up/src/rpc.rs | A:- | S:provide 携带非零 scope 时校验连接归属并经 defer_async 绑定 provision.dispose；无效请求终止连接，导入期保留引用
+handlers.rs[IN8L]: F:分派连接上的服务、效应、视图、按隔离域过滤的命名事件及资源操作，支持按效应作用域撤回服务 | R:code:crates/cordis-supervisor/src/manager/routing.rs,code:crates/cordis-up/src/rpc.rs | A:- | S:provide 携带非零 scope 时校验连接归属并经 defer_async 绑定 provision.dispose；emit 按发送视图的命名事件隔离域过滤监听器，无效请求终止连接
 lifecycle.rs[RE9L]: F:协调分组接入、进程握手、描述符解析、接口预检、定义激活与分组退役 | R:code:crates/cordis-supervisor/src/manager/lifecycle/state.rs,code:crates/cordis-supervisor/src/manager/lifecycle/instances.rs,code:crates/cordis-supervisor/src/manager/lifecycle/recovery.rs | A:FrozenSnapshot,Manager::attach_group,Manager::detach_group,Manager::replace_group | S:分组摘除与停机共用 teardown_group 统一注销定义并退役进程；描述符和组件声明均绑定连接元数据预算
 metadata.rs[MP5T]: F:把连接的描述、对象和错误保留量交给路由元数据预算管理 | R:code:crates/cordis-routing/src/metadata.rs | A:- | S:保留错误超额时结束该连接并记录有界诊断
 model.rs[FC6S]: F:声明监管器设置、分组和恢复策略，按退役指标选择整组恢复条件 | R:code:crates/cordis-supervisor/src/manager/native.rs,code:crates/cordis-up/src/payload.rs | A:GroupSpec,RestartPolicy,RetiredImageBasis | S:默认使用累计退役数；选定指标缺失时沿用旧字段
@@ -336,7 +336,7 @@ readme.rs[TB3T]: F:演示确定性宿主中的效应登记、反向清理与组�
 context.rs[RB8M]: F:构造共享内核的派生视图，管理隔离域、拦截及不可变的加载纪元守卫 | R:code:crates/cordis/src/kernel.rs,code:crates/cordis/src/effect.rs,code:crates/cordis/src/identity.rs | A:Context,Realm,Context::for_epoch | S:同纤程纪元守卫取合取，缓存仅记录守卫形状；实际当前性使用同一内核状态快照。隔离域保留零作为默认值
 effect.rs[RW9L]: F:登记、转交及清理组件效应，调度嵌套任务并观察完成 | R:code:crates/cordis/src/context.rs,code:crates/cordis/src/fiber.rs,code:crates/cordis/src/lifecycle.rs | A:Effect,EffectScope,EffectMeta | S:纪元准入在效应插入的同一状态锁内；逆操作由原效应拥有到实际结束，派发拒绝保留原任务
 error.rs[CG5T]: F:提供可克隆的内核错误、登记位置及聚合原因 | R:code:crates/cordis/src/effect.rs | A:Error,Result | S:-
-events.rs[MM8L]: F:登记可释放监听器并从快照派发类型化及命名的同步、异步和瀑布事件 | R:code:crates/cordis/src/effect.rs,code:crates/cordis/src/kernel.rs | A:Event,EventOptions,Context::waterfall_filtered | S:一次性回调先消费登记；无观察者或接管监听器时单次加锁完成检查与快照；静态事件名按需转 Arc，空瀑布与内部瀑布跳过分配并保原释放序
+events.rs[MM8L]: F:登记可释放监听器并从快照派发类型化及可过滤命名的同步、异步和瀑布事件 | R:code:crates/cordis/src/effect.rs,code:crates/cordis/src/kernel.rs | A:Event,EventOptions,Context::emit_named_filtered,Context::parallel_named_filtered,Context::waterfall_filtered | S:一次性回调先消费登记；全局监听器绕过过滤，命名过滤派发按登记上下文筛选；静态事件名按需转 Arc，空瀑布跳过分配并保原释放序
 fiber.rs[RW9L]: F:调和纤程的依赖绑定、纪元、生命周期和资源清理并调用生成的决策函数 | R:code:crates/cordis/src/lifecycle.rs,code:crates/cordis/src/effect.rs,code:crates/cordis/src/reflect.rs | A:Fiber,Epoch,FiberState,Fiber::is_current_epoch | S:联合当前性检查借用纪元并共用状态锁；卸载期间新增效应于切代前清理，重启修订耗尽时保留当前纪元与队列
 identity.rs[RB6T]: F:为隔离域及闭包组件分配单调且唯一的原子身份 | R:code:crates/cordis/src/context.rs,code:crates/cordis/src/registry.rs | A:allocate | S:调用方从一开始保留零；最大值为永久耗尽标记，分配失败保持该前沿
 kernel.rs[RB8M]: F:持有纤程、效应、绑定、消费者索引和待执行任务事实 | R:code:crates/cordis/src/fiber.rs,code:crates/cordis/src/reflect.rs | A:Clock,Spawn,Task | S:状态锁保护消费者索引和原纤程登记，store 支持按借用键名零分配查表；宿主拒收时交还原任务
@@ -373,7 +373,7 @@ guide.md[SE6S]: F:说明 v0.3.1 工程创建、部署格式、管理票据、打
 deployment-semantics.md[SB7T]: F:规定部署决定、检查点和资源转交的恢复语义 | R:code:docs/01-semantics.md,code:crates/cordis-runtime/src/storage.rs,code:tools/deployment_model.py | A:- | S:缓存发布依赖同步确认；Windows 检查目录存在，断电后目录项可达性是平台假设
 component-ownership.md[SB7T]: F:将框架第一性原理映射到九个架构域的事实、资源与验证入口 | R:code:docs/context-paradigm.md,code:docs/formal-semantics.md,code:crates/cordis-supervisor/src/manager/instance.rs | A:- | S:内核调用通用组件加载闭包，监管器经当前加载代连接把业务执行交给宿主
 formal-semantics.md[SQ7S]: F:说明 Lean 定理、生成实现、源码探针、工作区证书与系统义务报告的关系及复现命令 | R:code:docs/system-verification.md,code:formal/bridges/manifest.json,code:formal/bridges/workspace.json,code:tools/verify_semantics.py | A:- | S:证明前提和有限观测分开解释，生产文件被契约引用时只定位关联，不据此推断其全部行为
-system-verification.md[SQ6T]: F:规定系统义务来源、事件与内置服务核对、收据哈希校验、修订比较和相对声明范围的完成判据 | R:code:formal/system-obligations.toml,code:tools/system_obligations.py,code:docs/formal-semantics.md | A:--require-assigned,--require-closed,--compare | S:清单检查、未归属文件门禁与系统语义完成各有独立退出码与结论；partial_evidence 不改变开放状态，跨组件观察只消解其明示场景
+system-verification.md[SQ6T]: F:规定系统义务来源、真机见证接入、收据哈希校验与仅对 Lean 生成模块登记逐文件等价义务的完成判据 | R:code:formal/system-obligations.toml,code:tools/system_obligations.py,code:tools/system_witnesses.py,code:docs/formal-semantics.md | A:--witnesses,--require-assigned,--require-closed,--compare | S:全部生产文件均须登记归属且零未归属，静态资产与常规手写代码不制造逐文件假待办，转由契约与容错见证消解
 
 ===/<repository>/docs/abi/===
 v1-layout.txt[SE6S]: F:保存 ABI 1.0 在 64 位小端目标的数据尺寸、对齐和字段偏移 | R:code:crates/cordis-abi/src/raw.rs,code:docs/abi/v1.1-layout.txt | A:- | S:-
@@ -878,7 +878,8 @@ release.py[OV6M]: F:构建并检验 macOS/Linux/Windows 三端发行包与九项
 sdk_terminal_probe.py[XQ6S]: F:提取 Python 和 TypeScript 的响应终态方法，以实际 Future 与 Map 逐迹执行 | R:code:formal/SdkProtocol.lean,code:tools/protocol_storage_probe.py,code:sdks/python/cordis_sdk/wire.py | A:python_response,run_python,check_sdk | S:方法体保留生产逻辑；消息支持对象明列，负控删除重复应答保护或待处理项领取
 source_lines.py[XQ3T]: F:使用 cloc 的 Rust 注释规则统计源码并按文件保留重复内容 | R:code:docs/13-runtime-architecture.md | A:- | S:-
 storage_program_probe.py[XQ7L]: F:对实际跨平台存储方法生成控制流证书，比较逐 I/O 轨迹、故障、崩溃和恢复 | R:code:formal/StorageControlFlow.lean,code:formal/storage_program_probe.rs,code:crates/cordis-runtime/src/storage.rs | A:source_template,compile_control_flow_certificate,check | S:受限解析须消费完整方法体（含跨平台部署锁、目录同步与 publish 先 drop 后 rename）；分别执行正向事务、中断恢复与屏障重试
-system_obligations.py[XQ7L]: F:核对声明与实现枚举、校验收据源码哈希与子包范围，按证据种类计算已满足项、开放项和跨修订差异 | R:code:formal/system-obligations.toml,code:formal/verification_surface.rs,code:tools/verify_semantics.py,code:tools/conformance_run.py | A:inventory,reconcile,compare,--require-assigned,--require-closed | S:收据须绑定干净提交并逐文件重算 source_sha256；未分类顶层目录和宽泛 scope 直接报错退出 1，--require-assigned 或 --require-closed 未达标退出 2
+system_obligations.py[XQ7L]: F:核对声明与实现枚举、合并证明一致性与真机见证收据，按证据种类计算已满足项、开放项和跨修订差异 | R:code:formal/system-obligations.toml,code:formal/verification_surface.rs,code:tools/system_witnesses.py,code:tools/verify_semantics.py | A:inventory,verified_witnesses,reconcile,--witnesses,--require-assigned,--require-closed | S:收据须绑定干净提交并逐文件重算 source_sha256；仅对 Lean 生成模块登记逐文件等价义务，未分类目录或宽泛 scope 直接报错退出 1
+system_witnesses.py[XQ6M]: F:执行系统级无头 Rust 真机测试与内核示例，采集结构化观测并签发绑定修订和源码摘要的见证收据 | R:code:tools/system_obligations.py,code:tools/conformance_run.py,code:tools/verify_semantics.py | A:GROUPS,run_rust_tests,run_groups,--group,--output | S:运行前原子写入 running 覆盖旧收据，按编译清单精确运行并拒绝 0-selected、ignored 或重复结果，前后比对源码摘要防篡改
 unsafe_audit.py[XQ3T]: F:以 Cargo 执行原生 ABI 的 unsafe 审计测试入口 | R:code:crates/cordis-abi/Cargo.toml | A:- | S:-
 deployment_model.py[TQ5S]: F:探索两份部署的持久决定、崩溃恢复与有限图上的影响闭包并核对不变量 | R:code:docs/deployment-semantics.md,code:crates/cordis-runtime/src/storage.rs | A:check,graph_cases | S:图覆盖三节点与全部起始集合，状态搜索至指定深度或固定点
 revision_lines.py[XQ5S]: F:从固定 Git 提交或当前工作树统计生产、测试、生成、模板与构建工具的物理行数 | R:code:docs/measurements/deployment-revision.md | A:--revision,--root | S:Rust 测试条件按语法节点识别；两侧都跳过符号链接以免重复计算来源
@@ -973,7 +974,7 @@ summary.json[TQ5T]: F:汇总 Rust 用例、跨语言契约、静态检查及验�
 
 ===/<repository>/.github/workflows/===
 ci-cross-platform.yml[TQ6S]: F:在三平台构建、运行工作区与多语言回归，并从安装后的发行包读取 HTTP 首页 | R:code:tools/release.py,code:tools/release/smoke.py,code:scripts/install.sh,code:scripts/install.ps1 | A:verify | S:各平台上传本作业实际安装及启动过的归档，脚手架另用同一次安装的开发工具执行
-conformance.yml[TQ6S]: F:对框架、示例、发布输入与验证规则的变更执行一致性验证，合并系统义务报告并启用未归属文件门禁 | R:code:tools/system_obligations.py,code:tools/verify_semantics.py,code:tools/conformance_run.py | A:conformance,macos | S:Linux 使用固定上游修订并上传证明、行为和义务报告；启用 --require-assigned 阻断未归属生产实现文件，CI 清单一致性与系统完成结论分开判定
+conformance.yml[TQ6S]: F:执行框架、示例、发布输入与验证规则的一致性验证，运行无头真机见证并合并系统义务报告 | R:code:tools/system_obligations.py,code:tools/system_witnesses.py,code:tools/verify_semantics.py,code:tools/conformance_run.py | A:conformance,macos | S:Linux 使用固定上游修订并上传证明、一致性、见证和义务报告；启用 --require-assigned 阻断未归属生产实现文件
 release.yml[OV6S]: F:响应标签与手动触发构建三端发行包、校验公开 SDK 打包并聚合 SHA256SUMS 发布 GitHub Release | R:code:tools/release.py,code:Cargo.toml | A:build,verify-sdks,publish | S:采用静态 bash 默认 shell，公开 Rust SDK 单次多包干跑打包，仅标签推送创建正式 Release
 runtime-ownership.yml[TQ6T]: F:执行运行时库测试及真实进程的离线所有权回归并发布日志 | R:code:tools/conformance_run.py,code:crates/cordis-runtime/src/runtime.rs | A:ownership | S:检查五项具名离线用例均实际通过，空库测试清单视为证据失败
 
@@ -1066,7 +1067,7 @@ lakefile.toml[FV5S]: F:登记运行时与宿主语义、清单兼容、工作区
 lean-toolchain[FV4T]: F:固定证明构建和验证用 Lean 4.19.0 工具链 | R:code:formal/lakefile.toml,code:tools/verify_semantics.py | A:- | S:-
 plugin_principle_probe.rs[TQ6M]: F:执行提取的插件构造、加载调用和身份分配并记录配置、依赖与 RPC 观察 | R:code:tools/plugin_principle_probe.py,code:formal/PluginSourceVectors.lean | A:main | S:构造与加载支撑对象分设上下文和连接身份，核对调用是否使用当前加载代
 storage_program_probe.rs[TD6M]: F:用提取的存储方法执行逐调用故障、进程中断与恢复，记录文件系统轨迹 | R:code:tools/storage_program_probe.py,code:crates/cordis-runtime/src/storage.rs | A:with_io,initialization_case,main | S:恢复结果须为完整旧或新映像，非参与文件始终保持；初始化重试覆盖所有祖先
-system-obligations.toml[FQ7M]: F:登记规范编号、协议、服务、事件、运行时内置服务清单，以及覆盖全部生产子包的系统性质与验收标准 | R:code:tools/system_obligations.py,code:formal/verification_surface.rs,code:docs/system-verification.md | A:kernel_clauses,protocol_methods,wit_services,events,runtime_builtins,property | S:清单文字和模型引用不签发通过证据；scopes 仅限具名子包以闭合实现归属，有执行器的系统性质由对应检查从当前修订结果消解
+system-obligations.toml[FQ7M]: F:登记规范编号、协议、服务、事件、运行时内置服务清单，以及覆盖全部生产子包的系统性质与真机见证标识 | R:code:tools/system_obligations.py,code:tools/system_witnesses.py,code:formal/verification_surface.rs,code:docs/system-verification.md | A:kernel_clauses,protocol_methods,wit_services,events,runtime_builtins,property | S:清单文字和模型引用不签发通过证据；scopes 仅限具名子包以闭合实现归属，有执行器的系统性质由对应证明或真机见证消解
 verification_surface.rs[TQ6L]: F:用 syn 与 IDL 解析器枚举 Rust 与 WIT 服务签名骨架、公开事件声明及运行时内置服务注册 | R:code:crates/cordis-idl/src/model.rs,code:tools/system_obligations.py,code:crates/cordis-idl/Cargo.toml | A:verification_surface | S:跳过 cfg(test) 项；比较异步标记、参数名与归一化参数和返回类型骨架，无法静态解析的 provide_builtin* 注册直接报错退出
 
 ===/<repository>/formal/bridges/===
