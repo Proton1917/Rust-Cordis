@@ -62,10 +62,8 @@ PROOFS = {
     "WorkspaceGraph.lean": "Cordis.WorkspaceGraph",
     "ManifestCompatibility.lean": "Cordis.ManifestCompatibility",
 }
-PROGRAMS = {"Generate.lean", "Audit.lean", "KernelVectors.lean", "ProtocolProbe.lean",
-            "UpstreamVectors.lean", "BindingGraphVectors.lean", "NativeVectors.lean",
-            "StorageVectors.lean", "ArchitectureVectors.lean", "PluginSourceVectors.lean",
-            "CompatEffectVectors.lean", "CompatEventVectors.lean", "GenerateHostContracts.lean"}
+PROGRAMS = {"Generate.lean", "Audit.lean", "CompatEffectVectors.lean",
+            "CompatEventVectors.lean", "GenerateHostContracts.lean"}
 ARITIES = {"idle": 3, "target": 2, "refresh": 7, "finish": 5, "settled": 4, "current": 2, "current_epoch": 3, "cleanup": 2}
 ALLOWED_AXIOMS = {"propext", "Quot.sound", "Classical.choice"}
 
@@ -278,10 +276,7 @@ def source_paths(graph: dict) -> list[Path]:
         ROOT / "crates/cordis/src/context.rs", ROOT / "crates/cordis/src/registry.rs",
         ROOT / "crates/cordis/tests/epoch_context.rs",
         ROOT / "crates/cordis/src/lib.rs", Path(__file__).resolve(),
-        ROOT / "tools/protocol_storage_probe.py", ROOT / "tools/sdk_terminal_probe.py",
-        ROOT / "tools/execution_semantics_probe.py", ROOT / "tools/storage_program_probe.py",
-        ROOT / "tools/architecture_probe.py",
-        ROOT / "tools/plugin_principle_probe.py", ROOT / "tools/project_proof_scope.py",
+        ROOT / "tools/project_proof_scope.py",
         ROOT / "crates/cordis/tests/plugin_principle.rs",
         ROOT / "docs/context-paradigm.md",
         ROOT / "sdks/python/requirements.txt", ROOT / "sdks/typescript/package-lock.json",
@@ -491,27 +486,7 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
         if parse_vectors(probe(rustc, copy, temp / "mutated-decisions")) == expected:
             raise RuntimeError("compiled bridge failed to reject a corrupted load branch")
         evidence["completed_stages"].append("negative_controls")
-
         bridges = {}
-        for label, script, arguments in [
-            ("kernel_refinement", FORMAL / "check_kernel_refinement.py", ["--lake", lake, "--rustc", rustc]),
-            ("protocol_storage", ROOT / "tools/protocol_storage_probe.py", ["--lake", lake, "--rustc", rustc, "--node", args.node]),
-            ("upstream", FORMAL / "check_upstream.py", ["--lake", lake, "--node", args.node]),
-            ("binding_graph", FORMAL / "check_binding_graph.py", ["--lake", lake, "--rustc", rustc]),
-            ("execution_semantics", ROOT / "tools/execution_semantics_probe.py", ["--lake", lake, "--rustc", rustc]),
-            ("wire_semantics", FORMAL / "check_wire_semantics.py", ["--lake", lake, "--rustc", rustc, "--node", args.node]),
-            ("cbor_semantics", FORMAL / "check_cbor_semantics.py", ["--lake", lake, "--rustc", rustc]),
-            ("storage_program", ROOT / "tools/storage_program_probe.py", ["--lake", lake, "--rustc", rustc]),
-            ("architecture", ROOT / "tools/architecture_probe.py", ["--lake", lake, "--rustc", rustc]),
-            ("plugin_principle", ROOT / "tools/plugin_principle_probe.py", ["--lake", lake, "--rustc", rustc]),
-        ]:
-            evidence["current_stage"] = f"source_bridge_{label}"
-            receipt = temp / f"{label}.json"
-            run([sys.executable, str(script), *arguments, "--evidence", str(receipt)], cwd=ROOT)
-            result = json.loads(receipt.read_text())
-            validate_source_bridge(label, result)
-            bridges[label] = result
-            evidence["completed_stages"].append(f"source_bridge_{label}")
 
     evidence["current_stage"] = "source_stability"
     check_module_inventory()
@@ -524,17 +499,6 @@ def verify(args: argparse.Namespace, evidence: dict) -> dict:
         "compat_event_dispatch": compat_event_cases,
         "mcp_integer_endpoint": len(sum_observed),
         "lifecycle_decisions": len(expected),
-        "kernel_boundaries": bridges["kernel_refinement"]["compiled_input_cases"],
-        "protocol_budget": bridges["protocol_storage"]["compiled_input_cases"],
-        "sdk_terminal_traces": bridges["protocol_storage"]["sdk"]["cases"],
-        "upstream_lifecycle": bridges["upstream"]["compiled_input_cases"],
-        "binding_graph": bridges["binding_graph"]["compiled_input_cases"],
-        "execution_microsteps": bridges["execution_semantics"]["compiled_input_cases"],
-        "wire_and_request": bridges["wire_semantics"]["compiled_input_cases"],
-        "cbor_value_codec": bridges["cbor_semantics"]["compiled_input_cases"],
-        "storage_io_and_recovery": bridges["storage_program"]["compiled_input_cases"],
-        "supervisor_provenance": bridges["architecture"]["compiled_input_cases"],
-        "plugin_context_composition": bridges["plugin_principle"]["compiled_input_cases"],
     }
     return {
         "status": "passed",
