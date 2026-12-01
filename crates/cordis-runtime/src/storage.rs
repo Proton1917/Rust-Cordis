@@ -1,10 +1,9 @@
 //! DOC-15 §3.2、CP-11：持久化部署与各实例的检查点。
 
 use crate::config::{self, Overlay, Result, parameter};
-use cordis_up::{Limits, Value, WireError, payload};
-use parking_lot::Mutex;
+use cordis_up::{Limits, WireError, payload};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     fs::{self, File, TryLockError},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -138,6 +137,14 @@ fn read_file(file: File, path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
+    match File::open(path) {
+        Ok(file) => read_file(file, path).map(Some),
+        Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(problem) => Err(io_error(problem)),
+    }
+}
+
 /// CP-11：同步暂存文件后原子替换目标，失败保留文件系统错误。
 pub fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     publish(path, bytes, true)
@@ -187,24 +194,6 @@ fn sync_directory_contents(path: &Path) -> Result<()> {
     }
 }
 
-/// Confirm the new directories and every name that makes the store reachable.
-/// An earlier failed attempt may have left readable directories behind, so each
-/// attempt repeats the complete sequence, including existing ancestors.
-fn prepare_directory_tree(
-    directory: &Path,
-    mut sync: impl FnMut(&Path) -> Result<()>,
-) -> Result<PathBuf> {
-    fs::create_dir_all(directory.join("consumed")).map_err(io_error)?;
-    fs::create_dir_all(directory.join("data")).map_err(io_error)?;
-    let directory = directory.canonicalize().map_err(io_error)?;
-    sync(&directory.join("consumed"))?;
-    sync(&directory.join("data"))?;
-    for ancestor in directory.ancestors() {
-        sync(ancestor)?;
-    }
-    Ok(directory)
-}
-
 #[cfg(test)]
 pub(crate) mod sync_test {
     use super::*;
@@ -244,167 +233,6 @@ pub fn parse_state(bytes: &[u8]) -> Result<payload::State> {
 #[derive(Clone)]
 pub struct Store {
     pub directory: PathBuf,
-    checkpoints: Arc<Mutex<CheckpointCache>>,
-}
-
-const CHECKPOINT_CACHE_BYTES: usize = 16 * 1024 * 1024;
-const CHECKPOINT_CACHE_ENTRIES: usize = 256;
-
-struct PublishedCheckpoint {
-    state: Option<Arc<payload::State>>,
-    bytes: Arc<[u8]>,
-    age: u64,
-    charged: usize,
-}
-
-#[derive(Default)]
-struct CheckpointCache {
-    directory: PathBuf,
-    entries: HashMap<String, PublishedCheckpoint>,
-    order: BTreeMap<u64, String>,
-    bytes: usize,
-    next: u64,
-    #[cfg(test)]
-    encodes: usize,
-    #[cfg(test)]
-    reads: usize,
-    #[cfg(test)]
-    writes: usize,
-}
-
-impl CheckpointCache {
-    fn bind(&mut self, directory: &Path) {
-        if self.directory != directory {
-            self.clear();
-            self.directory = directory.to_owned();
-        } else if !directory.is_absolute() {
-            // The public Store path may be reassigned. A relative spelling can
-            // resolve differently after a process cwd change, so it is not a key.
-            self.clear();
-        }
-    }
-
-    fn remove(&mut self, name: &str) {
-        if let Some(old) = self.entries.remove(name) {
-            self.order.remove(&old.age);
-            self.bytes -= old.charged;
-        }
-    }
-
-    fn clear(&mut self) {
-        self.entries.clear();
-        self.order.clear();
-        self.bytes = 0;
-    }
-
-    fn remember(&mut self, name: &str, state: Option<Arc<payload::State>>, bytes: Arc<[u8]>) {
-        self.remove(name);
-        // Charge every retained allocation even when the State Arc is shared.
-        // Index/Arc bookkeeping is charged conservatively; allocator fragmentation
-        // and process RSS remain independent measurements.
-        let charged = bytes
-            .len()
-            .saturating_add(512)
-            .saturating_add(name.len().saturating_mul(2))
-            .saturating_add(state.as_ref().map_or(0, |state| {
-                std::mem::size_of::<payload::State>()
-                    .saturating_add(128)
-                    .saturating_add(state.schema.capacity())
-                    .saturating_add(value_heap(&state.data))
-            }));
-        if charged > CHECKPOINT_CACHE_BYTES {
-            return;
-        }
-        while self.entries.len() >= CHECKPOINT_CACHE_ENTRIES
-            || self.bytes.saturating_add(charged) > CHECKPOINT_CACHE_BYTES
-        {
-            let (_, oldest) = self.order.first_key_value().expect("cache has an entry");
-            let oldest = oldest.clone();
-            self.remove(&oldest);
-        }
-        if self.next == u64::MAX {
-            self.clear();
-            self.next = 0;
-        }
-        let age = self.next;
-        self.next += 1;
-        self.bytes += charged;
-        self.order.insert(age, name.to_owned());
-        self.entries.insert(
-            name.to_owned(),
-            PublishedCheckpoint {
-                state,
-                bytes,
-                age,
-                charged,
-            },
-        );
-    }
-}
-
-fn value_heap(value: &Value) -> usize {
-    const ALLOCATION: usize = 64;
-    match value {
-        Value::Text(value) => value.capacity().saturating_add(ALLOCATION),
-        Value::Bytes(value) => value.capacity().saturating_add(ALLOCATION),
-        Value::Array(values) => values.iter().fold(
-            values
-                .capacity()
-                .saturating_mul(std::mem::size_of::<Value>())
-                .saturating_add(ALLOCATION),
-            |total, value| total.saturating_add(value_heap(value)),
-        ),
-        Value::Map(values) => values.iter().fold(
-            values
-                .capacity()
-                .saturating_mul(std::mem::size_of::<(Value, Value)>())
-                .saturating_add(ALLOCATION),
-            |total, (key, value)| {
-                total
-                    .saturating_add(value_heap(key))
-                    .saturating_add(value_heap(value))
-            },
-        ),
-        Value::Tag(_, value) => std::mem::size_of::<Value>()
-            .saturating_add(ALLOCATION)
-            .saturating_add(value_heap(value)),
-        _ => 0,
-    }
-}
-
-// Equality used to skip encoding preserves signed zero and floating bit patterns.
-#[cfg(test)]
-thread_local! {
-    static VALUE_COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-fn same_value(left: &Value, right: &Value) -> bool {
-    #[cfg(test)]
-    VALUE_COMPARISONS.with(|count| count.set(count.get() + 1));
-    match (left, right) {
-        (Value::Float(left), Value::Float(right)) => left.to_bits() == right.to_bits(),
-        (Value::Array(left), Value::Array(right)) => {
-            left.len() == right.len() && left.iter().zip(right).all(|(a, b)| same_value(a, b))
-        }
-        (Value::Map(left), Value::Map(right)) => {
-            left.len() == right.len()
-                && left
-                    .iter()
-                    .zip(right)
-                    .all(|((ak, av), (bk, bv))| same_value(ak, bk) && same_value(av, bv))
-        }
-        (Value::Tag(a, av), Value::Tag(b, bv)) => a == b && same_value(av, bv),
-        _ => left == right,
-    }
-}
-
-fn same_state(left: &payload::State, right: &payload::State) -> bool {
-    if std::ptr::eq(left, right) {
-        return true;
-    }
-    left.schema == right.schema
-        && left.version == right.version
-        && same_value(&left.data, &right.data)
 }
 
 #[derive(Debug)]
@@ -529,18 +357,12 @@ pub(crate) fn read_committed_sources(path: &Path) -> Result<Vec<u8>> {
 }
 
 fn check_journal_format(journal: &Path) -> Result<()> {
-    let path = journal.join(JOURNAL_FORMAT);
-    match File::open(&path) {
-        Ok(file) => {
-            if read_file(file, &path)? == JOURNAL_VERSION {
-                Ok(())
-            } else {
-                Err(parameter("部署日志使用未知格式版本"))
-            }
-        }
-        Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(problem) => Err(io_error(problem)),
+    if let Some(version) = read_optional(&journal.join(JOURNAL_FORMAT))?
+        && version != JOURNAL_VERSION
+    {
+        return Err(parameter("部署日志使用未知格式版本"));
     }
+    Ok(())
 }
 
 impl Store {
@@ -553,7 +375,6 @@ impl Store {
     /// 持有运行目录写锁时，把中断部署触及的文件恢复到提交前的版本。
     pub(crate) fn recover_deployment(&self) -> Result<()> {
         let _lock = self.lock_deployment()?;
-        self.checkpoints.lock().clear();
         self.restore_deployment_files()?;
         if let Err(problem) = self.clear_staging() {
             eprintln!("已恢复部署，暂存目录清理失败：{problem}");
@@ -591,7 +412,6 @@ impl Store {
     }
 
     fn restore_deployment_files(&self) -> Result<()> {
-        self.checkpoints.lock().clear();
         let journal = self.directory.join(".deployment-undo");
         if journal.try_exists().map_err(io_error)? {
             check_journal_format(&journal)?;
@@ -701,7 +521,6 @@ impl Store {
         &self,
         prepared: &PreparedDeployment<'_>,
     ) -> std::result::Result<Committed, CommitError> {
-        self.checkpoints.lock().clear();
         let result = (|| {
             write(&self.directory.join(BASE), prepared.base.as_bytes())?;
             for (name, bytes) in &prepared.states {
@@ -743,33 +562,28 @@ impl Store {
     }
 
     pub(crate) fn accepted_base(&self) -> Result<Option<config::Configuration>> {
-        let path = self.directory.join(BASE);
-        match File::open(&path) {
-            Ok(file) => config::parse(&read_file(file, &path)?).map(Some),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(io_error(e)),
-        }
+        read_optional(&self.directory.join(BASE))?
+            .as_deref()
+            .map(config::parse)
+            .transpose()
     }
 
-    /// CP-11、PR-7：持久确认部署锁目录、插件数据目录和祖先路径，固定存储根路径。
+    /// CP-11、PR-7：初始化状态目录及其 `consumed`、`data` 子目录。
     pub fn create(directory: PathBuf) -> Result<Self> {
-        let directory = prepare_directory_tree(&directory, sync_directory_contents)?;
-        Ok(Self {
-            directory,
-            checkpoints: Arc::new(Mutex::new(CheckpointCache::default())),
-        })
+        fs::create_dir_all(directory.join("consumed")).map_err(io_error)?;
+        fs::create_dir_all(directory.join("data")).map_err(io_error)?;
+        let directory = directory.canonicalize().map_err(io_error)?;
+        sync_directory_contents(&directory.join("consumed"))?;
+        sync_directory_contents(&directory.join("data"))?;
+        sync_directory_contents(&directory)?;
+        Ok(Self { directory })
     }
 
     /// DOC-15 §3.2：首次启动使用空叠加层，已有叠加层按配置契约解析。
     pub fn overlay(&self) -> Result<Overlay> {
-        let path = self.directory.join("instances.toml");
-        match fs::metadata(&path) {
-            Ok(_) => config::parse_overlay(&read(&path)?),
-            Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => {
-                Ok(Overlay::default())
-            }
-            Err(problem) => Err(io_error(problem)),
-        }
+        read_optional(&self.directory.join("instances.toml"))?
+            .as_deref()
+            .map_or_else(|| Ok(Overlay::default()), config::parse_overlay)
     }
 
     /// DOC-15 §3.2：序列化已提交部署并原子发布 instances.toml。
@@ -792,104 +606,27 @@ impl Store {
     /// CP-11：实例重启时读取最近一次保存的检查点。
     pub fn load(&self, name: &str) -> Result<Option<payload::State>> {
         config::instance_name(name)?;
-        let path = self.directory.join(format!("{name}.state"));
-        match File::open(&path) {
-            Ok(file) => parse_state(&read_file(file, &path)?).map(Some),
-            Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(problem) => Err(io_error(problem)),
-        }
+        read_optional(&self.directory.join(format!("{name}.state")))?
+            .as_deref()
+            .map(parse_state)
+            .transpose()
     }
 
-    /// CP-11：发布状态并复用最后成功发布的不可变编码。
-    /// 缓存属于持有状态目录写权的 Store；克隆共享缓存，部署恢复使其失效。
+    /// CP-11：原子发布各实例的状态检查点并同步状态目录。
     pub fn checkpoint<S: std::borrow::Borrow<payload::State>>(
         &self,
         states: &HashMap<String, S>,
     ) -> Result<()> {
-        self.checkpoint_entries(
-            states
-                .iter()
-                .map(|(name, state)| (name, state.borrow(), None)),
-        )
-    }
-
-    /// Runtime 已持有 Arc<State>，内容未变时复用原编码及持久发布事实。
-    pub fn checkpoint_shared(&self, states: &HashMap<String, Arc<payload::State>>) -> Result<()> {
-        self.checkpoint_entries(
-            states
-                .iter()
-                .map(|(name, state)| (name, state.as_ref(), Some(state))),
-        )
-    }
-
-    fn checkpoint_entries<'a>(
-        &self,
-        states: impl Iterator<
-            Item = (
-                &'a String,
-                &'a payload::State,
-                Option<&'a Arc<payload::State>>,
-            ),
-        >,
-    ) -> Result<()> {
         let _lock = self.lock_deployment()?;
-        let mut cache = self.checkpoints.lock();
-        cache.bind(&self.directory);
         let mut failure = None;
-        let mut needs_sync = false;
-        for (name, state, shared) in states {
+        let mut wrote = false;
+        for (name, state) in states {
             let result: Result<()> = (|| {
                 config::instance_name(name)?;
-                if let Some(published) = cache.entries.get(name)
-                    && let Some(previous) = &published.state
-                    && same_state(previous, state)
-                {
-                    return Ok(());
-                }
-                #[cfg(test)]
-                {
-                    cache.encodes += 1;
-                }
-                let bytes: Arc<[u8]> = cordis_up::encode_state(state, &Limits::DEFAULT)
-                    .map_err(parameter)?
-                    .into();
-                let path = self.directory.join(format!("{name}.state"));
-                let published = cache.entries.contains_key(name);
-                let unchanged = match cache.entries.get(name) {
-                    Some(previous) => previous.bytes == bytes,
-                    None => {
-                        #[cfg(test)]
-                        {
-                            cache.reads += 1;
-                        }
-                        read(&path).is_ok_and(|current| current.as_slice() == bytes.as_ref())
-                    }
-                };
-                if !unchanged {
-                    cache.remove(name);
-                    #[cfg(test)]
-                    {
-                        cache.writes += 1;
-                    }
-                    write(&path, &bytes)?;
-                    needs_sync = true;
-                } else if !published {
-                    // A readable file can come from a publication whose directory
-                    // sync failed. Confirm both its contents and name once before
-                    // making it eligible for the warm-cache fast path.
-                    #[cfg(unix)]
-                    let synced = File::open(&path).and_then(|file| file.sync_all());
-                    #[cfg(windows)]
-                    let synced = fs::OpenOptions::new()
-                        .read(true)
-                        .write(true)
-                        .open(&path)
-                        .and_then(|file| file.sync_all());
-                    synced.map_err(io_error)?;
-                    needs_sync = true;
-                }
-                // The cache lock keeps this batch private until directory sync.
-                cache.remember(name, shared.cloned(), bytes);
+                let bytes =
+                    cordis_up::encode_state(state.borrow(), &Limits::DEFAULT).map_err(parameter)?;
+                write(&self.directory.join(format!("{name}.state")), &bytes)?;
+                wrote = true;
                 Ok(())
             })();
             if let Err(problem) = result {
@@ -901,11 +638,15 @@ impl Store {
                 });
             }
         }
-        if needs_sync && let Err(problem) = sync_directory(&self.directory) {
-            cache.clear();
+        if wrote && let Err(problem) = sync_directory(&self.directory) {
             failure.get_or_insert(problem);
         }
         failure.map_or(Ok(()), Err)
+    }
+
+    /// Runtime 持有 `Arc<State>` 时的检查点发布入口。
+    pub fn checkpoint_shared(&self, states: &HashMap<String, Arc<payload::State>>) -> Result<()> {
+        self.checkpoint(states)
     }
 
     /// DOC-11 §7、CP-11：发布替换继承状态，清除已移除实例或失效身份的检查点。
@@ -914,7 +655,6 @@ impl Store {
         states: &HashMap<String, Option<S>>,
     ) -> Result<()> {
         let _lock = self.lock_deployment()?;
-        self.checkpoints.lock().clear();
         for (name, state) in states {
             config::instance_name(name)?;
             if let Some(state) = state {
@@ -953,6 +693,7 @@ fn remove_file(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use cordis_testkit::cleanup::TestGuard;
+    use cordis_up::Value;
 
     fn snapshot(value: Value) -> Arc<payload::State> {
         Arc::new(payload::State {
@@ -963,186 +704,58 @@ mod tests {
     }
 
     #[test]
-    fn directory_initialization_confirms_children_before_ancestors() {
+    fn store_create_initializes_canonical_directory_tree() {
         let case = TestGuard::for_package(
             Path::new(env!("CARGO_MANIFEST_DIR")),
-            "directory-initialization-order",
+            "directory-initialization",
         );
         let directory = case.directory("initialization").join("nested/state");
-        let mut calls = Vec::new();
-        let canonical = prepare_directory_tree(&directory, |path| {
-            calls.push(path.to_owned());
-            sync_directory_contents(path)
-        })
-        .unwrap();
-        let expected: Vec<_> = [canonical.join("consumed"), canonical.join("data")]
-            .into_iter()
-            .chain(canonical.ancestors().map(Path::to_owned))
-            .collect();
-        assert_eq!(calls, expected);
-        assert!(canonical.is_absolute());
-        assert!(canonical.join("consumed").is_dir());
-        assert!(canonical.join("data").is_dir());
+        let store = Store::create(directory).unwrap();
+        assert!(store.directory.is_absolute());
+        assert!(store.directory.join("consumed").is_dir());
+        assert!(store.directory.join("data").is_dir());
         case.success();
     }
 
     #[test]
-    fn directory_initialization_retries_every_barrier_after_failure() {
+    fn checkpoint_roundtrip_validation_and_directory_sync() {
         let case = TestGuard::for_package(
             Path::new(env!("CARGO_MANIFEST_DIR")),
-            "directory-initialization-retry",
+            "checkpoint-roundtrip",
         );
-        let directory = case.directory("initialization").join("nested/state");
-        fs::create_dir_all(&directory).unwrap();
-        let canonical = directory.canonicalize().unwrap();
-        let expected: Vec<_> = [canonical.join("consumed"), canonical.join("data")]
-            .into_iter()
-            .chain(canonical.ancestors().map(Path::to_owned))
-            .collect();
-        for failed in 0..expected.len() {
-            let mut attempted = Vec::new();
-            let result = prepare_directory_tree(&directory, |path| {
-                attempted.push(path.to_owned());
-                if attempted.len() == failed + 1 {
-                    return Err(io_error(std::io::Error::other("initialization barrier")));
-                }
-                sync_directory_contents(path)
-            });
-            assert!(result.is_err());
-            assert_eq!(attempted, expected[..=failed]);
-            let mut retried = Vec::new();
-            prepare_directory_tree(&directory, |path| {
-                retried.push(path.to_owned());
-                sync_directory_contents(path)
-            })
-            .unwrap();
-            assert_eq!(retried, expected);
+        let store = Store::create(case.directory("checkpoint-roundtrip")).unwrap();
+        for value in [0.0f64, -0.0f64] {
+            store
+                .checkpoint_shared(&HashMap::from([(
+                    "panel".into(),
+                    snapshot(Value::Float(value)),
+                )]))
+                .unwrap();
+            let loaded = store.load("panel").unwrap().unwrap();
+            assert_eq!(loaded.data.as_float().unwrap().to_bits(), value.to_bits());
         }
-        case.success();
-    }
-
-    #[test]
-    fn checkpoint_shared_reuses_encoding_and_published_bytes() {
-        let case =
-            TestGuard::for_package(Path::new(env!("CARGO_MANIFEST_DIR")), "checkpoint-cache");
-        let store = Store::create(case.directory("checkpoint-cache")).unwrap();
-        let original = snapshot(Value::Bytes(vec![17; 1024 * 1024]));
-        let states = HashMap::from([("panel".into(), original.clone())]);
+        assert!(
+            store
+                .checkpoint_shared(&HashMap::from([("../bad".into(), snapshot(1u64.into()))]))
+                .is_err()
+        );
+        assert!(
+            store
+                .checkpoint_shared(&HashMap::from([(
+                    "panel".into(),
+                    snapshot(Value::Tag(cordis_up::OBJECT_TAG, Box::new(0u64.into()))),
+                )]))
+                .is_err()
+        );
+        let states = HashMap::from([("panel".into(), snapshot(42u64.into()))]);
+        sync_test::fail_next(&store.directory);
+        let failure = store.checkpoint_shared(&states).unwrap_err();
+        assert!(failure.message.contains("directory sync failure"));
         store.checkpoint_shared(&states).unwrap();
-        let clone = store.clone();
-        // An independently exported but unchanged value also reuses the encoding.
-        let repeated = HashMap::from([("panel".into(), snapshot(original.data.clone()))]);
-        clone.checkpoint_shared(&repeated).unwrap();
-        {
-            let cache = store.checkpoints.lock();
-            assert_eq!((cache.encodes, cache.reads, cache.writes), (1, 1, 1));
-        }
-        let next = HashMap::from([("panel".into(), snapshot(42u64.into()))]);
-        clone.checkpoint_shared(&next).unwrap();
-        let cache = store.checkpoints.lock();
-        assert_eq!((cache.encodes, cache.reads, cache.writes), (2, 1, 2));
-        drop(cache);
         assert_eq!(
             store.load("panel").unwrap().unwrap().data,
             Value::from(42u64)
         );
-        case.success();
-    }
-
-    #[test]
-    fn checkpoint_shared_identity_skips_value_scans() {
-        let case = TestGuard::for_package(
-            Path::new(env!("CARGO_MANIFEST_DIR")),
-            "checkpoint-shared-identity",
-        );
-        let store = Store::create(case.directory("checkpoint-shared-identity")).unwrap();
-        let original = snapshot(Value::Array(
-            (0..256)
-                .map(|index| Value::Bytes(vec![index as u8; 4096]))
-                .collect(),
-        ));
-        let states = HashMap::from([("panel".into(), original.clone())]);
-        store.checkpoint_shared(&states).unwrap();
-        let comparisons = VALUE_COMPARISONS.with(std::cell::Cell::get);
-        for _ in 0..1_000 {
-            store.checkpoint_shared(&states).unwrap();
-        }
-        assert_eq!(VALUE_COMPARISONS.with(std::cell::Cell::get), comparisons);
-        let distinct = HashMap::from([("panel".into(), snapshot(original.data.clone()))]);
-        store.checkpoint_shared(&distinct).unwrap();
-        assert_eq!(
-            VALUE_COMPARISONS.with(std::cell::Cell::get),
-            comparisons + 257
-        );
-        let cache = store.checkpoints.lock();
-        assert_eq!((cache.encodes, cache.reads, cache.writes), (1, 1, 1));
-        drop(cache);
-        case.success();
-    }
-
-    #[test]
-    fn checkpoint_cache_follows_each_stores_directory() {
-        let case = TestGuard::for_package(
-            Path::new(env!("CARGO_MANIFEST_DIR")),
-            "checkpoint-directory-owner",
-        );
-        let first = Store::create(case.directory("checkpoint-directory-first")).unwrap();
-        let second = Store::create(case.directory("checkpoint-directory-second")).unwrap();
-        let mut moved = first.clone();
-        let one = HashMap::from([("panel".into(), snapshot(1u64.into()))]);
-        first.checkpoint_shared(&one).unwrap();
-        moved.directory = second.directory;
-        moved.checkpoint_shared(&one).unwrap();
-        assert_eq!(moved.load("panel").unwrap().unwrap().data, 1u64.into());
-        let two = HashMap::from([("panel".into(), snapshot(2u64.into()))]);
-        moved.checkpoint_shared(&two).unwrap();
-        first.checkpoint_shared(&two).unwrap();
-        assert_eq!(first.load("panel").unwrap().unwrap().data, 2u64.into());
-        moved.checkpoint_shared(&two).unwrap();
-        assert_eq!(moved.load("panel").unwrap().unwrap().data, 2u64.into());
-
-        // Relative Store paths remain supported; a reused spelling is not proof
-        // of the same directory when the process can change its working directory.
-        let mut cache = CheckpointCache::default();
-        cache.bind(Path::new("state"));
-        cache.remember("panel", None, Arc::from([0u8]));
-        cache.bind(Path::new("state"));
-        assert!(cache.entries.is_empty());
-        case.success();
-    }
-
-    #[test]
-    fn checkpoint_batch_confirms_directory_before_reusing_published_bytes() {
-        let case = TestGuard::for_package(
-            Path::new(env!("CARGO_MANIFEST_DIR")),
-            "checkpoint-directory-sync",
-        );
-        let store = Store::create(case.directory("checkpoint-directory-sync")).unwrap();
-        let states = HashMap::from([
-            ("first".into(), snapshot(1u64.into())),
-            ("second".into(), snapshot(2u64.into())),
-        ]);
-        sync_test::fail_next(&store.directory);
-        let failure = store.checkpoint_shared(&states).unwrap_err();
-        assert!(failure.message.contains("directory sync failure"));
-        // Real file writes and renames completed before the injected barrier failure.
-        assert_eq!(store.load("first").unwrap().unwrap().data, 1u64.into());
-        assert_eq!(store.load("second").unwrap().unwrap().data, 2u64.into());
-        assert!(store.checkpoints.lock().entries.is_empty());
-        assert_eq!(sync_test::calls(&store.directory), 1);
-
-        store.clone().checkpoint_shared(&states).unwrap();
-        assert_eq!(sync_test::calls(&store.directory), 2);
-        {
-            let cache = store.checkpoints.lock();
-            assert_eq!(cache.entries.len(), 2);
-            assert_eq!((cache.encodes, cache.reads, cache.writes), (4, 4, 2));
-        }
-        store.checkpoint_shared(&states).unwrap();
-        assert_eq!(sync_test::calls(&store.directory), 2);
-        let cache = store.checkpoints.lock();
-        assert_eq!((cache.encodes, cache.reads, cache.writes), (4, 4, 2));
-        drop(cache);
         case.success();
     }
 
@@ -1167,81 +780,14 @@ mod tests {
     }
 
     #[test]
-    fn checkpoint_cache_updates_only_after_success_and_invalidates_on_restore() {
-        let case = TestGuard::for_package(
-            Path::new(env!("CARGO_MANIFEST_DIR")),
-            "checkpoint-cache-retry",
-        );
-        let store = Store::create(case.directory("checkpoint-cache-retry")).unwrap();
-        let old = snapshot(1u64.into());
-        let new = snapshot(2u64.into());
-        store
-            .checkpoint_shared(&HashMap::from([("panel".into(), old.clone())]))
-            .unwrap();
-        let blocked = store.directory.join("panel.state.next");
-        fs::create_dir(&blocked).unwrap();
-        let changed = HashMap::from([("panel".into(), new.clone())]);
-        assert!(store.checkpoint_shared(&changed).is_err());
-        assert!(!store.checkpoints.lock().entries.contains_key("panel"));
-        fs::remove_dir(&blocked).unwrap();
-        store.checkpoint_shared(&changed).unwrap();
-        assert_eq!(store.load("panel").unwrap().unwrap().data, new.data);
-        store
-            .restore_states(&HashMap::from([("panel".into(), Some(old.clone()))]))
-            .unwrap();
-        store.checkpoint_shared(&changed).unwrap();
-        assert_eq!(store.load("panel").unwrap().unwrap().data, new.data);
-        // A committed deployment is another writer under the same Store owner.
-        store
-            .commit_deployment(
-                &config::parse(b"").unwrap(),
-                &Overlay::default(),
-                &HashMap::from([("panel".into(), Some(old))]),
-                b"{}",
-            )
-            .unwrap();
-        store.checkpoint_shared(&changed).unwrap();
-        assert_eq!(store.load("panel").unwrap().unwrap().data, new.data);
-        case.success();
-    }
-
-    #[test]
-    fn checkpoint_cache_preserves_signed_zero_and_bounds_encoded_retention() {
-        let case = TestGuard::for_package(Path::new(env!("CARGO_MANIFEST_DIR")), "checkpoint-zero");
-        let store = Store::create(case.directory("checkpoint-zero")).unwrap();
-        for value in [0.0f64, -0.0f64] {
-            store
-                .checkpoint_shared(&HashMap::from([(
-                    "panel".into(),
-                    snapshot(Value::Float(value)),
-                )]))
-                .unwrap();
-            let loaded = store.load("panel").unwrap().unwrap();
-            assert_eq!(loaded.data.as_float().unwrap().to_bits(), value.to_bits());
-        }
-        let mut cache = store.checkpoints.lock();
-        for n in 0..300 {
-            cache.remember(&format!("entry-{n}"), None, Arc::from([0u8]));
-        }
-        assert!(cache.entries.len() <= CHECKPOINT_CACHE_ENTRIES);
-        cache.remember(
-            "large",
-            None,
-            Arc::from(vec![0u8; CHECKPOINT_CACHE_BYTES / 2]),
-        );
-        assert!(cache.entries.contains_key("large"));
-        assert!(cache.bytes <= CHECKPOINT_CACHE_BYTES);
-        let mut sparse =
-            Vec::with_capacity(CHECKPOINT_CACHE_BYTES / std::mem::size_of::<Value>() + 1);
-        sparse.push(Value::Null);
-        cache.remember(
-            "tiny-encoding-large-capacity",
-            Some(snapshot(Value::Array(sparse))),
-            Arc::from([0u8]),
-        );
-        assert!(!cache.entries.contains_key("tiny-encoding-large-capacity"));
-        assert!(cache.bytes <= CHECKPOINT_CACHE_BYTES);
-        drop(cache);
+    fn unknown_journal_format_is_rejected_by_recovery_and_reader() {
+        let case = TestGuard::for_package(Path::new(env!("CARGO_MANIFEST_DIR")), "journal-format");
+        let store = Store::create(case.directory("journal-format")).unwrap();
+        let journal = store.directory.join(".deployment-undo");
+        fs::create_dir(&journal).unwrap();
+        write(&journal.join(JOURNAL_FORMAT), b"999\n").unwrap();
+        assert!(store.recover_deployment().is_err());
+        assert!(read_committed_sources(&store.directory.join("sources.json")).is_err());
         case.success();
     }
 
@@ -1609,10 +1155,6 @@ mod tests {
             Value::from(37u64)
         );
         assert_eq!(sync_test::calls(&store.directory), 1);
-        let cache = store.checkpoints.lock();
-        assert!(cache.entries.contains_key(healthy));
-        assert!(!cache.entries.contains_key(blocked));
-        drop(cache);
         case.success();
     }
 }

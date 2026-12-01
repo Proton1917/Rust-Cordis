@@ -37,26 +37,26 @@ impl Budget {
         message: &Message,
         limits: &Limits,
         control: bool,
-    ) -> Result<Encoded, Failure> {
+    ) -> Result<Encoded, EncodeError> {
         let mut output = Buffer {
             bytes: Vec::new(),
             lease: Lease {
                 budget: self.clone(),
                 data: 0,
                 control: 0,
-                privileged: control,
             },
             maximum: limits.max_frame.saturating_add(4),
+            control,
             exhausted: false,
         };
         if let Err(problem) = crate::codec::encode_frame_to(message, limits, &mut output) {
-            return Err(Failure {
-                problem,
-                exhausted: output.exhausted,
+            return Err(if output.exhausted {
+                EncodeError::Exhausted
+            } else {
+                EncodeError::Codec(problem)
             });
         }
-        let length = (output.bytes.len() - 4) as u32;
-        output.bytes[..4].copy_from_slice(&length.to_be_bytes());
+        patch_frame_length(&mut output.bytes);
         Ok(Encoded {
             bytes: output.bytes,
             lease: output.lease,
@@ -65,28 +65,30 @@ impl Budget {
     }
 }
 
-pub(super) struct Failure {
-    pub(super) problem: CodecError,
-    pub(super) exhausted: bool,
+pub(super) fn patch_frame_length(bytes: &mut [u8]) {
+    let length = (bytes.len() - 4) as u32;
+    bytes[..4].copy_from_slice(&length.to_be_bytes());
 }
 
+pub(super) enum EncodeError {
+    Exhausted,
+    Codec(CodecError),
+}
 pub(super) struct Encoded {
     pub(super) bytes: Vec<u8>,
     pub(super) lease: Lease,
     pub(super) control: bool,
 }
-
 pub(super) struct Lease {
     budget: Arc<Budget>,
     data: usize,
     control: usize,
-    privileged: bool,
 }
 impl Lease {
     fn capacity(&self) -> usize {
         self.data + self.control
     }
-    fn grow(&mut self, capacity: usize) -> bool {
+    fn grow(&mut self, capacity: usize, privileged: bool) -> bool {
         let needed = capacity.saturating_sub(self.capacity());
         if needed == 0 {
             return true;
@@ -94,7 +96,7 @@ impl Lease {
         let mut usage = self.budget.usage.lock();
         let data = needed.min(self.budget.maximum - usage.data);
         let control = needed - data;
-        if control > 0 && (!self.privileged || control > self.budget.reserve - usage.control) {
+        if control > 0 && (!privileged || control > self.budget.reserve - usage.control) {
             return false;
         }
         usage.data += data;
@@ -118,6 +120,7 @@ struct Buffer {
     bytes: Vec<u8>,
     lease: Lease,
     maximum: usize,
+    control: bool,
     exhausted: bool,
 }
 impl Write for Buffer {
@@ -133,23 +136,17 @@ impl Write for Buffer {
                 .unwrap_or(needed)
                 .max(128)
                 .min(self.maximum);
-            if !self.lease.grow(target) && !self.lease.grow(needed) {
+            let ok = (self.lease.grow(target, self.control)
+                || self.lease.grow(needed, self.control))
+                && self
+                    .bytes
+                    .try_reserve_exact(self.lease.capacity() - self.bytes.len())
+                    .is_ok()
+                && self.lease.grow(self.bytes.capacity(), self.control);
+            if !ok {
                 self.exhausted = true;
                 return Err(io::Error::other(
                     "connection buffered-byte budget exhausted",
-                ));
-            }
-            self.bytes
-                .try_reserve_exact(self.lease.capacity() - self.bytes.len())
-                .map_err(|problem| {
-                    self.exhausted = true;
-                    io::Error::other(problem)
-                })?;
-            // Allocator implementations may round a requested capacity upward.
-            if !self.lease.grow(self.bytes.capacity()) {
-                self.exhausted = true;
-                return Err(io::Error::other(
-                    "connection buffer allocation exceeds its byte budget",
                 ));
             }
         }

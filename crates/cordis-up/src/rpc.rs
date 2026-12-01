@@ -10,7 +10,7 @@ use std::{
         Arc, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    task::{Poll, Waker},
+    task::{Context, Poll, Waker},
     time::Duration,
 };
 use tokio::{
@@ -25,47 +25,10 @@ type Ended = watch::Receiver<Option<String>>;
 type Notification = (Connection, String, Payload);
 pub type HandlerFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-struct PendingReply {
-    sender: Reply,
-    owns_deadline: bool,
-    write: Arc<RequestWrite>,
-}
-
-struct RequestWrite {
-    state: Mutex<RequestWriteState>,
-}
-
-struct RequestWriteState {
-    started: bool,
-    cancelled: bool,
-    commit: Option<Box<dyn FnOnce() + Send>>,
-    waiter: Option<Waker>,
-}
-
-impl RequestWrite {
-    // The same lock covers the first successful poll_write and cancellation.
-    // Only a frame that has transferred bytes needs a following cancel message.
-    fn cancel(&self) -> bool {
-        let (started, commit, waiter) = {
-            let mut state = self.state.lock();
-            state.cancelled = true;
-            let commit = if state.started {
-                None
-            } else {
-                state.commit.take()
-            };
-            (state.started, commit, state.waiter.take())
-        };
-        drop(commit);
-        if let Some(waiter) = waiter {
-            waiter.wake();
-        }
-        started
-    }
-}
-
 const INVOKE_BUDGET_CAPABILITY: &str = "invoke_budget_v1";
 const INVOKE_BUDGET_FIELD: &str = "budget_ms";
+/// 读帧复用的常规缓冲上限，超过该尺寸的大帧解码后归还内存以控制稳态驻留。
+const RETAINED_READ_CAPACITY: usize = 64 * 1024;
 
 tokio::task_local! {
     static INVOCATION_DEADLINE: Instant;
@@ -101,18 +64,32 @@ async fn at_invocation_deadline<T>(
     call: impl Future<Output = Result<T>>,
 ) -> Result<T> {
     if Instant::now() >= deadline {
-        return Err(error(6, "服务调用超过截止时间"));
+        return Err(WireError::new(6, "服务调用超过截止时间"));
     }
     INVOCATION_DEADLINE
         .scope(deadline, timeout_at(deadline, call))
         .await
-        .map_err(|_| error(6, "服务调用超过截止时间"))?
+        .map_err(|_| WireError::new(6, "服务调用超过截止时间"))?
 }
 
 fn deadline_after(duration: Duration) -> Result<Instant> {
     Instant::now()
         .checked_add(duration)
-        .ok_or_else(|| error(2, "请求截止时间超过时钟表示范围"))
+        .ok_or_else(|| WireError::new(2, "请求截止时间超过时钟表示范围"))
+}
+
+fn remaining_budget(deadline: Instant) -> u64 {
+    u64::try_from(
+        deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .max(1),
+    )
+    .unwrap_or(u64::MAX)
+}
+
+fn value_u64(value: &Value) -> Option<u64> {
+    value.as_integer().and_then(|v| u64::try_from(v).ok())
 }
 
 fn parameter_field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
@@ -126,13 +103,8 @@ fn parameter_field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
 
 fn set_parameter(value: &mut Value, name: &str, parameter: Value) {
     if let Value::Map(fields) = value {
-        match fields
-            .iter_mut()
-            .find(|(key, _)| key.as_text() == Some(name))
-        {
-            Some((_, value)) => *value = parameter,
-            None => fields.push((Value::Text(name.into()), parameter)),
-        }
+        fields.retain(|(key, _)| key.as_text() != Some(name));
+        fields.push((Value::Text(name.into()), parameter));
     }
 }
 
@@ -189,33 +161,118 @@ impl Default for ConnectionOptions {
 impl ConnectionOptions {
     /// DOC-15 CP-2、CP-3：连接预算覆盖控制消息及有界并发。
     fn validate(&self) -> Result<()> {
-        if self.max_inflight == 0
-            || self.queue_capacity == 0
-            || self.control_queue_capacity == 0
-            || self.max_buffered_bytes < 64
-            || self.control_reserve_bytes < 64
-            || self
-                .max_buffered_bytes
-                .checked_add(self.control_reserve_bytes)
-                .is_none()
-            || self.limits.max_frame.checked_add(4).is_none()
-            || self
+        let valid = self.max_inflight > 0
+            && self.max_inflight <= Semaphore::MAX_PERMITS
+            && self.queue_capacity > 0
+            && self.control_queue_capacity > 0
+            && self
                 .queue_capacity
                 .checked_add(self.control_queue_capacity)
-                .is_none_or(|capacity| capacity > Semaphore::MAX_PERMITS)
-            || self.limits.max_frame < 64
-            || self.limits.max_collection == 0
-            || self.limits.max_values < 4
-            || self.max_inflight > Semaphore::MAX_PERMITS
-            || self.queue_capacity > Semaphore::MAX_PERMITS
-            || self.consecutive_timeouts == 0
-        {
-            return Err(error(
+                .is_some_and(|capacity| capacity <= Semaphore::MAX_PERMITS)
+            && self.max_buffered_bytes >= 64
+            && self.control_reserve_bytes >= 64
+            && self
+                .max_buffered_bytes
+                .checked_add(self.control_reserve_bytes)
+                .is_some()
+            && self.limits.max_frame >= 64
+            && self.limits.max_frame.checked_add(4).is_some()
+            && self.limits.max_collection > 0
+            && self.limits.max_values >= 4
+            && self.consecutive_timeouts > 0;
+        if !valid {
+            return Err(WireError::new(
                 2,
                 "连接需要 64 字节帧、1 个集合元素、4 个值节点及正的队列与超时阈值",
             ));
         }
         Ok(())
+    }
+}
+
+struct PendingReply {
+    sender: Reply,
+    owns_deadline: bool,
+    write: Arc<RequestWrite>,
+}
+
+#[derive(Default)]
+struct PendingTable {
+    replies: HashMap<u64, PendingReply>,
+    timeouts: u32,
+}
+
+struct RequestWrite(Mutex<RequestWriteState>);
+
+struct RequestWriteState {
+    started: bool,
+    cancelled: bool,
+    commit: Option<Box<dyn FnOnce() + Send>>,
+    waiter: Option<Waker>,
+}
+
+impl RequestWrite {
+    fn new(commit: Option<Box<dyn FnOnce() + Send>>) -> Self {
+        Self(Mutex::new(RequestWriteState {
+            started: false,
+            cancelled: false,
+            commit,
+            waiter: None,
+        }))
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.0.lock().cancelled
+    }
+
+    // The same lock covers the first successful poll_write and cancellation.
+    // Only a frame that has transferred bytes needs a following cancel message.
+    fn cancel(&self) -> bool {
+        let (started, commit, waiter) = {
+            let mut state = self.0.lock();
+            state.cancelled = true;
+            let commit = (!state.started).then(|| state.commit.take()).flatten();
+            (state.started, commit, state.waiter.take())
+        };
+        drop(commit);
+        if let Some(waiter) = waiter {
+            waiter.wake();
+        }
+        started
+    }
+
+    fn poll_first_write<W: AsyncWrite + Unpin>(
+        &self,
+        output: &mut W,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+        deadline: Instant,
+    ) -> Poll<std::io::Result<Option<usize>>> {
+        let mut state = self.0.lock();
+        if state.cancelled || Instant::now() >= deadline {
+            return Poll::Ready(Ok(None));
+        }
+        match Pin::new(output).poll_write(cx, bytes) {
+            Poll::Pending => {
+                state.waiter = Some(cx.waker().clone());
+                Poll::Pending
+            }
+            Poll::Ready(Ok(0)) => Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "UP/1 frame write returned zero",
+            ))),
+            Poll::Ready(Ok(count)) => {
+                state.started = true;
+                state.waiter = None;
+                let commit = state.commit.take();
+                drop(state);
+                if let Some(commit) = commit {
+                    commit();
+                }
+                Poll::Ready(Ok(Some(count)))
+            }
+            Poll::Ready(Err(problem)) => Poll::Ready(Err(problem)),
+        }
     }
 }
 
@@ -226,32 +283,38 @@ struct Inner {
     data_slots: Arc<Semaphore>,
     control_slots: Arc<Semaphore>,
     bytes: Arc<buffer::Budget>,
-    pending: Mutex<HashMap<u64, PendingReply>>,
+    pending: Mutex<PendingTable>,
     inbound: Mutex<HashMap<u64, Option<oneshot::Sender<()>>>>,
     next: AtomicU64,
     alive: AtomicBool,
     peer_budget: AtomicBool,
-    timeouts: Mutex<u32>,
-    permits: Arc<Semaphore>,
+    permits: Semaphore,
     ended: watch::Sender<Option<String>>,
 }
 
 impl Inner {
+    fn slots(&self, control: bool) -> &Arc<Semaphore> {
+        if control {
+            &self.control_slots
+        } else {
+            &self.data_slots
+        }
+    }
+
     // Claim and account for completion under the same pending lock. None means
     // cancellation without a health outcome; callers terminate only after return.
     fn claim_pending(&self, id: u64, timed_out: Option<bool>) -> (Option<PendingReply>, bool) {
-        let mut pending = self.pending.lock();
-        let Some(reply) = pending.remove(&id) else {
+        let mut table = self.pending.lock();
+        let Some(reply) = table.replies.remove(&id) else {
             return (None, false);
         };
         let stop = match timed_out {
             Some(timed_out) if !timed_out || reply.owns_deadline => {
-                let mut count = self.timeouts.lock();
                 if timed_out {
-                    *count = count.saturating_add(1);
-                    *count >= self.options.consecutive_timeouts
+                    table.timeouts = table.timeouts.saturating_add(1);
+                    table.timeouts >= self.options.consecutive_timeouts
                 } else {
-                    *count = 0;
+                    table.timeouts = 0;
                     false
                 }
             }
@@ -265,12 +328,11 @@ impl Inner {
             return;
         }
         let reason = failure_message(reason.into());
-        let pending = std::mem::take(&mut *self.pending.lock());
-        let inbound = std::mem::take(&mut *self.inbound.lock());
-        drop(inbound);
+        let pending = std::mem::take(&mut self.pending.lock().replies);
+        drop(std::mem::take(&mut *self.inbound.lock()));
         for (_, reply) in pending {
             reply.write.cancel();
-            let _receiver = reply.sender.send(Err(error(4, reason.clone())));
+            let _receiver = reply.sender.send(Err(WireError::new(4, reason.clone())));
         }
         self.permits.close();
         self.data_slots.close();
@@ -289,22 +351,6 @@ pub struct Outgoing {
     after_write: Option<Box<dyn FnOnce() + Send>>,
 }
 
-struct Outbound {
-    // 帧头与消息体共用缓冲，写端按完整帧推进部分写入。
-    bytes: Vec<u8>,
-    after_write: Option<Box<dyn FnOnce() + Send>>,
-    request: Option<QueuedRequest>,
-    _bytes: buffer::Lease,
-    queue_slot: Option<OwnedSemaphorePermit>,
-}
-
-struct QueuedRequest {
-    id: u64,
-    deadline: Instant,
-    budget_offset: Option<usize>,
-    write: Arc<RequestWrite>,
-}
-
 impl Outgoing {
     pub fn new(value: Value) -> Self {
         Self {
@@ -313,6 +359,7 @@ impl Outgoing {
             after_write: None,
         }
     }
+
     pub fn with_commit(value: Value, commit: impl FnOnce() + Send + 'static) -> Self {
         Self {
             value,
@@ -320,23 +367,26 @@ impl Outgoing {
             after_write: None,
         }
     }
+
     pub fn after_write(mut self, action: impl FnOnce() + Send + 'static) -> Self {
         self.after_write = Some(Box::new(action));
         self
     }
+
     fn take_value(&mut self) -> Value {
         std::mem::replace(&mut self.value, Value::Null)
     }
-    fn sent(mut self, encoded: buffer::Encoded, slot: OwnedSemaphorePermit) -> Outbound {
+
+    fn into_outbound(mut self, encoded: buffer::Encoded, slot: OwnedSemaphorePermit) -> Outbound {
         if let Some(commit) = self.commit.take() {
             commit();
         }
         Outbound {
             bytes: encoded.bytes,
-            after_write: self.after_write.take(),
-            request: None,
             _bytes: encoded.lease,
             queue_slot: Some(slot),
+            after_write: self.after_write.take(),
+            request: None,
         }
     }
 }
@@ -345,6 +395,22 @@ impl From<Value> for Outgoing {
     fn from(value: Value) -> Self {
         Self::new(value)
     }
+}
+
+struct Outbound {
+    // 帧头与消息体共用缓冲；bytes 先于 _bytes 析构以在归还预算前释放内存。
+    bytes: Vec<u8>,
+    _bytes: buffer::Lease,
+    queue_slot: Option<OwnedSemaphorePermit>,
+    after_write: Option<Box<dyn FnOnce() + Send>>,
+    request: Option<QueuedRequest>,
+}
+
+struct QueuedRequest {
+    id: u64,
+    deadline: Instant,
+    encoded_budget: Option<u64>,
+    write: Arc<RequestWrite>,
 }
 
 struct RemoteLease {
@@ -379,16 +445,19 @@ impl Payload {
         wire_bytes: usize,
         has_resource_tags: bool,
     ) -> Result<Self> {
-        let mut objects = HashMap::new();
-        for id in crate::payload_refs(&value).map_err(|problem| error(2, problem.to_string()))? {
-            objects.insert(
-                id,
-                Arc::new(RemoteLease {
-                    peer: peer.clone(),
+        let objects = crate::payload_refs(&value)
+            .map_err(|problem| WireError::new(2, problem.to_string()))?
+            .into_iter()
+            .map(|id| {
+                (
                     id,
-                }),
-            );
-        }
+                    Arc::new(RemoteLease {
+                        peer: peer.clone(),
+                        id,
+                    }),
+                )
+            })
+            .collect();
         Ok(Self {
             value,
             wire_bytes,
@@ -422,7 +491,7 @@ impl Payload {
             .get(&id)
             .cloned()
             .map(RemoteObject)
-            .ok_or_else(|| error(4, "对象编号属于该载荷引用表之外"))
+            .ok_or_else(|| WireError::new(4, "对象编号属于该载荷引用表之外"))
     }
 }
 
@@ -452,29 +521,31 @@ impl Connection {
         W: AsyncWrite + Unpin + Send + 'static,
     {
         options.validate()?;
-        let (send, outbound) =
-            mpsc::channel(options.queue_capacity + options.control_queue_capacity);
+        let limits = options.limits;
+        let queue_capacity = options.queue_capacity;
+        let max_inflight = options.max_inflight;
+        let (send, outbound) = mpsc::channel(queue_capacity + options.control_queue_capacity);
         let (ended, _) = watch::channel(None);
         let peer = Self(Arc::new(Inner {
             id,
-            permits: Arc::new(Semaphore::new(options.max_inflight)),
-            data_slots: Arc::new(Semaphore::new(options.queue_capacity)),
+            permits: Semaphore::new(max_inflight),
+            data_slots: Arc::new(Semaphore::new(queue_capacity)),
             control_slots: Arc::new(Semaphore::new(options.control_queue_capacity)),
             bytes: buffer::Budget::new(options.max_buffered_bytes, options.control_reserve_bytes),
             options,
             send,
-            pending: Mutex::new(HashMap::new()),
+            pending: Mutex::new(PendingTable::default()),
             inbound: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             alive: AtomicBool::new(true),
             peer_budget: AtomicBool::new(false),
-            timeouts: Mutex::new(0),
             ended,
         }));
-        let (notifications, notification_input) = mpsc::channel(peer.0.options.queue_capacity);
+        let (notifications, notification_input) = mpsc::channel(queue_capacity);
         tokio::spawn(write_frames(
             stdin,
             Arc::downgrade(&peer.0),
+            limits,
             outbound,
             peer.0.ended.subscribe(),
         ));
@@ -486,8 +557,9 @@ impl Connection {
         tokio::spawn(read_frames(
             stdout,
             Arc::downgrade(&peer.0),
+            limits,
             handler,
-            Arc::new(Semaphore::new(peer.0.options.max_inflight)),
+            Arc::new(Semaphore::new(max_inflight)),
             notifications,
             peer.0.ended.subscribe(),
         ));
@@ -497,6 +569,7 @@ impl Connection {
     pub fn id(&self) -> u64 {
         self.0.id
     }
+
     pub fn is_alive(&self) -> bool {
         self.0.alive.load(Ordering::Acquire)
     }
@@ -534,25 +607,43 @@ impl Connection {
         response_label: Option<&str>,
     ) -> Result<buffer::Encoded> {
         let control = matches!(message, Message::Response { .. })
-            || matches!(message, Message::Notification { method, .. } if matches!(method.as_str(), "cancel" | "release"));
+            || matches!(
+                message,
+                Message::Notification { method, .. } if matches!(method.as_str(), "cancel" | "release")
+            );
         self.0
             .bytes
             .encode(message, &self.0.options.limits, control)
-            .map_err(|failure| {
-                let problem = if failure.exhausted {
-                    error(8, "连接发送缓冲字节额度耗尽")
-                } else {
-                    encoding_error(
-                        failure.problem,
-                        &response_label
-                            .map_or_else(|| describe(message), |label| format!("{label} 的返回值")),
-                    )
-                };
-                if failure.exhausted && retire_on_quota {
-                    self.0.fail(problem.to_string());
+            .map_err(|failure| match failure {
+                buffer::EncodeError::Exhausted => {
+                    let problem = WireError::new(8, "连接发送缓冲字节额度耗尽");
+                    if retire_on_quota {
+                        self.0.fail(problem.to_string());
+                    }
+                    problem
                 }
-                problem
+                buffer::EncodeError::Codec(problem) => encoding_error(
+                    problem,
+                    &response_label
+                        .map_or_else(|| describe(message), |label| format!("{label} 的返回值")),
+                ),
             })
+    }
+
+    async fn reserve_outbound(
+        &self,
+        control: bool,
+    ) -> Result<(OwnedSemaphorePermit, mpsc::Permit<'_, Outbound>)> {
+        let closed = || WireError::new(4, "插件管道已关闭");
+        let slot = self
+            .0
+            .slots(control)
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| closed())?;
+        let permit = self.0.send.reserve().await.map_err(|_| closed())?;
+        Ok((slot, permit))
     }
 
     async fn send(&self, message: Message, outgoing: Outgoing) -> Result<()> {
@@ -564,23 +655,13 @@ impl Connection {
 
     async fn send_bytes(&self, bytes: buffer::Encoded, outgoing: Outgoing) -> Result<()> {
         if !self.is_alive() {
-            return Err(error(4, "插件进程已结束"));
+            return Err(WireError::new(4, "插件进程已结束"));
         }
         let deadline = deadline_after(self.0.options.request_timeout)?;
-        let slots = if bytes.control {
-            &self.0.control_slots
-        } else {
-            &self.0.data_slots
-        };
-        let slot = timeout_at(deadline, slots.clone().acquire_owned())
+        let (slot, permit) = timeout_at(deadline, self.reserve_outbound(bytes.control))
             .await
-            .map_err(|_| error(6, "插件发送队列等待超时"))?
-            .map_err(|_| error(4, "插件管道已关闭"))?;
-        let permit = timeout_at(deadline, self.0.send.reserve())
-            .await
-            .map_err(|_| error(6, "插件发送队列等待超时"))?
-            .map_err(|_| error(4, "插件管道已关闭"))?;
-        permit.send(outgoing.sent(bytes, slot));
+            .map_err(|_| WireError::new(6, "插件发送队列等待超时"))??;
+        permit.send(outgoing.into_outbound(bytes, slot));
         Ok(())
     }
 
@@ -597,11 +678,10 @@ impl Connection {
             Ok(bytes) => self.send_bytes(bytes, outgoing).await,
             Err(problem) => {
                 drop(outgoing);
-                let failure = problem;
                 self.send(
                     Message::Response {
                         id,
-                        result: Err(failure),
+                        result: Err(problem),
                     },
                     Outgoing::new(Value::Null),
                 )
@@ -623,37 +703,22 @@ impl Connection {
             invocation_deadline().map_or(own_deadline, |parent| own_deadline.min(parent));
         let _permit = timeout_at(deadline, self.0.permits.acquire())
             .await
-            .map_err(|_| error(6, "插件请求容量等待超时"))?
-            .map_err(|_| error(4, "插件进程已结束"))?;
+            .map_err(|_| WireError::new(6, "插件请求容量等待超时"))?
+            .map_err(|_| WireError::new(4, "插件进程已结束"))?;
         let id = self
             .0
             .next
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            .map_err(|_| error(8, "请求编号空间已耗尽"))?;
+            .map_err(|_| WireError::new(8, "请求编号空间已耗尽"))?;
         let mut params = outgoing.take_value();
         let operation = async {
-            let slot = self
-                .0
-                .data_slots
-                .clone()
-                .acquire_owned()
-                .await
-                .map_err(|_| error(4, "插件管道已关闭"))?;
-            let permit = self
-                .0
-                .send
-                .reserve()
-                .await
-                .map_err(|_| error(4, "插件管道已关闭"))?;
-            let budget = if method == "invoke"
+            let (slot, permit) = self.reserve_outbound(false).await?;
+            let encoded_budget = if method == "invoke"
                 && self.0.peer_budget.load(Ordering::Acquire)
-                && let Value::Map(fields) = &mut params
+                && matches!(params, Value::Map(_))
             {
-                // Keep the negotiated budget last so the writer can replace its
-                // CBOR integer in place without retaining or cloning the value tree.
                 let remaining = remaining_budget(deadline);
-                fields.retain(|(key, _)| key.as_text() != Some(INVOKE_BUDGET_FIELD));
-                fields.push((INVOKE_BUDGET_FIELD.into(), Value::from(remaining)));
+                set_parameter(&mut params, INVOKE_BUDGET_FIELD, Value::from(remaining));
                 Some(remaining)
             } else {
                 None
@@ -668,25 +733,16 @@ impl Connection {
                 None,
             )?;
             if Instant::now() >= deadline {
-                return Err(error(6, "插件请求在入队前超过截止时间"));
+                return Err(WireError::new(6, "插件请求在入队前超过截止时间"));
             }
-            let budget_offset =
-                budget.map(|remaining| bytes.bytes.len() - integer_width(remaining));
-            let write = Arc::new(RequestWrite {
-                state: Mutex::new(RequestWriteState {
-                    started: false,
-                    cancelled: false,
-                    commit: outgoing.commit.take(),
-                    waiter: None,
-                }),
-            });
+            let write = Arc::new(RequestWrite::new(outgoing.commit.take()));
             let (send, receive) = oneshot::channel();
             {
-                let mut pending = self.0.pending.lock();
+                let mut table = self.0.pending.lock();
                 if !self.is_alive() {
-                    return Err(error(4, "插件进程已结束"));
+                    return Err(WireError::new(4, "插件进程已结束"));
                 }
-                pending.insert(
+                table.replies.insert(
                     id,
                     PendingReply {
                         sender: send,
@@ -704,18 +760,19 @@ impl Connection {
                 request: Some(QueuedRequest {
                     id,
                     deadline,
-                    budget_offset,
+                    encoded_budget,
                     write,
                 }),
             });
             // 本地排队或编码错误不作为远端响应重置连续超时计数。
-            receive.await.map_err(|_| error(4, "插件请求已结束"))
+            receive
+                .await
+                .map_err(|_| WireError::new(4, "插件请求已结束"))
         };
         // Keep the operation alive until timeout processing claims its pending
         // entry. Response reception and local expiry then count each request once.
         let mut operation = std::pin::pin!(operation);
-        let result = timeout_at(deadline, &mut operation).await;
-        match result {
+        match timeout_at(deadline, &mut operation).await {
             Ok(Ok(result)) => {
                 if method == "hello"
                     && result.as_ref().is_ok_and(|reply| {
@@ -730,7 +787,7 @@ impl Connection {
             Ok(Err(problem)) => Err(problem),
             Err(_) => {
                 self.cancel_pending(id, true);
-                Err(error(6, "插件请求超过截止时间"))
+                Err(WireError::new(6, "插件请求超过截止时间"))
             }
         }
     }
@@ -743,7 +800,9 @@ impl Connection {
         let Some(removed) = removed else { return };
         let started = removed.write.cancel();
         if timed_out {
-            let _receiver = removed.sender.send(Err(error(6, "插件请求超过截止时间")));
+            let _receiver = removed
+                .sender
+                .send(Err(WireError::new(6, "插件请求超过截止时间")));
         }
         if started {
             let _closed = self.try_notify(
@@ -769,7 +828,7 @@ impl Connection {
     pub fn try_notify(&self, method: &str, params: impl Into<Outgoing>) -> Result<()> {
         let mut outgoing = params.into();
         if !self.is_alive() {
-            return Err(error(4, "插件进程已结束"));
+            return Err(WireError::new(4, "插件进程已结束"));
         }
         let bytes = self.encode(
             &Message::Notification {
@@ -779,23 +838,18 @@ impl Connection {
             true,
             None,
         )?;
-        let slots = if bytes.control {
-            &self.0.control_slots
-        } else {
-            &self.0.data_slots
-        };
-        let result = slots
+        let result = self
+            .0
+            .slots(bytes.control)
             .clone()
             .try_acquire_owned()
-            .map_err(|problem| error(8, problem.to_string()))
+            .map_err(|problem| WireError::new(8, problem.to_string()))
             .and_then(|slot| {
                 self.0
                     .send
                     .try_reserve()
-                    .map(|permit| {
-                        permit.send(outgoing.sent(bytes, slot));
-                    })
-                    .map_err(|problem| error(8, problem.to_string()))
+                    .map(|permit| permit.send(outgoing.into_outbound(bytes, slot)))
+                    .map_err(|problem| WireError::new(8, problem.to_string()))
             });
         if let Err(problem) = &result {
             self.0.fail(problem.to_string());
@@ -804,56 +858,66 @@ impl Connection {
     }
 }
 
-fn remaining_budget(deadline: Instant) -> u64 {
-    u64::try_from(
-        deadline
-            .saturating_duration_since(Instant::now())
-            .as_millis()
-            .max(1),
-    )
-    .unwrap_or(u64::MAX)
+/// 当 queued `invoke` 请求因背压在发送队列等待后，重新编码刷新 `budget_ms`。
+/// 由于新预算严格小于编码时预算，重编码结果不大于原帧长度，直接复用已入账缓冲。
+fn refresh_budget(bytes: &mut Vec<u8>, current: u64, limits: &Limits) -> std::io::Result<()> {
+    let capacity = bytes.capacity();
+    let mut message = crate::decode(&bytes[4..], limits).map_err(std::io::Error::other)?;
+    if let Message::Request { params, .. } = &mut message {
+        set_parameter(params, INVOKE_BUDGET_FIELD, Value::from(current));
+    }
+    bytes.clear();
+    crate::codec::encode_frame_to(&message, limits, bytes).map_err(std::io::Error::other)?;
+    buffer::patch_frame_length(bytes);
+    debug_assert_eq!(bytes.capacity(), capacity);
+    Ok(())
 }
 
-fn integer_width(value: u64) -> usize {
-    match value {
-        0..=23 => 1,
-        24..=255 => 2,
-        256..=65535 => 3,
-        65536..=4294967295 => 5,
-        _ => 9,
-    }
-}
-
-fn update_budget(bytes: &mut Vec<u8>, offset: usize, value: u64) {
-    let width = integer_width(value);
-    bytes.truncate(offset);
-    match width {
-        1 => bytes.push(value as u8),
-        2 => {
-            bytes.push(24);
-            bytes.push(value as u8);
+async fn write_one<W: AsyncWrite + Unpin>(
+    output: &mut W,
+    peer: &Weak<Inner>,
+    limits: &Limits,
+    frame: &mut Outbound,
+) -> std::io::Result<bool> {
+    let start = if let Some(request) = &mut frame.request {
+        let first = poll_fn(|cx| {
+            if let Some(budget) = request.encoded_budget
+                && Instant::now() < request.deadline
+            {
+                let current = remaining_budget(request.deadline);
+                if current < budget && !request.write.is_cancelled() {
+                    refresh_budget(&mut frame.bytes, current, limits)?;
+                    request.encoded_budget = Some(current);
+                }
+            }
+            request
+                .write
+                .poll_first_write(output, cx, &frame.bytes, request.deadline)
+        });
+        match timeout_at(request.deadline, first).await {
+            Ok(Ok(Some(count))) => count,
+            Ok(Ok(None)) | Err(_) => {
+                // 已取消请求的 pending 条目早已被移除，仅真正过期时计数并通知调用方。
+                if let Some(inner) = peer.upgrade() {
+                    Connection(inner).cancel_pending(request.id, true);
+                }
+                return Ok(false);
+            }
+            Ok(Err(problem)) => return Err(problem),
         }
-        3 => {
-            bytes.push(25);
-            bytes.extend_from_slice(&(value as u16).to_be_bytes());
-        }
-        5 => {
-            bytes.push(26);
-            bytes.extend_from_slice(&(value as u32).to_be_bytes());
-        }
-        _ => {
-            bytes.push(27);
-            bytes.extend_from_slice(&value.to_be_bytes());
-        }
-    }
-    let length = (bytes.len() - 4) as u32;
-    bytes[..4].copy_from_slice(&length.to_be_bytes());
+    } else {
+        0
+    };
+    output.write_all(&frame.bytes[start..]).await?;
+    output.flush().await?;
+    Ok(true)
 }
 
 /// DOC-16 §2、ADR-0024：帧头、消息体与flush完成后执行管理响应钩子。
 async fn write_frames<W: AsyncWrite + Unpin>(
     mut output: W,
     peer: Weak<Inner>,
+    limits: Limits,
     mut outbound: mpsc::Receiver<Outbound>,
     mut ended: Ended,
 ) {
@@ -863,81 +927,23 @@ async fn write_frames<W: AsyncWrite + Unpin>(
             frame = outbound.recv() => match frame { Some(frame) => frame, None => break },
         };
         drop(frame.queue_slot.take());
-        let write = async {
-            let start = if let Some(request) = &frame.request {
-                let mut expired = false;
-                let first = poll_fn(|cx| {
-                    let mut state = request.write.state.lock();
-                    if state.cancelled {
-                        return Poll::Ready(Ok(None));
-                    }
-                    if Instant::now() >= request.deadline {
-                        expired = true;
-                        return Poll::Ready(Ok(None));
-                    }
-                    if let Some(offset) = request.budget_offset {
-                        update_budget(&mut frame.bytes, offset, remaining_budget(request.deadline));
-                    }
-                    match Pin::new(&mut output).poll_write(cx, &frame.bytes) {
-                        Poll::Pending => {
-                            state.waiter = Some(cx.waker().clone());
-                            Poll::Pending
-                        }
-                        Poll::Ready(Ok(0)) => Poll::Ready(Err(std::io::Error::new(
-                            std::io::ErrorKind::WriteZero,
-                            "UP/1 frame write returned zero",
-                        ))),
-                        Poll::Ready(Ok(count)) => {
-                            state.started = true;
-                            state.waiter = None;
-                            let commit = state.commit.take();
-                            drop(state);
-                            if let Some(commit) = commit {
-                                commit();
-                            }
-                            Poll::Ready(Ok(Some(count)))
-                        }
-                        Poll::Ready(Err(problem)) => Poll::Ready(Err(problem)),
-                    }
-                });
-                match timeout_at(request.deadline, first).await {
-                    Ok(Ok(Some(count))) => count,
-                    Ok(Ok(None)) => {
-                        if expired && let Some(inner) = peer.upgrade() {
-                            Connection(inner).cancel_pending(request.id, true);
-                        }
-                        return Ok(false);
-                    }
-                    Ok(Err(problem)) => return Err(problem),
-                    Err(_) => {
-                        if let Some(inner) = peer.upgrade() {
-                            Connection(inner).cancel_pending(request.id, true);
-                        }
-                        return Ok(false);
-                    }
-                }
-            } else {
-                0
-            };
-            output.write_all(&frame.bytes[start..]).await?;
-            output.flush().await?;
-            Ok(true)
-        };
         let result = tokio::select! {
             _ = ended.changed() => break,
-            result = write => result,
+            result = write_one(&mut output, &peer, &limits, &mut frame) => result,
         };
         match result {
             Err(problem) => {
-                fail(&peer, problem.to_string());
+                if let Some(inner) = peer.upgrade() {
+                    inner.fail(problem.to_string());
+                }
                 break;
             }
             Ok(false) => continue,
             Ok(true) => {}
         }
-        drop(frame.bytes);
-        drop(frame._bytes);
-        if let Some(action) = frame.after_write.take() {
+        let after_write = frame.after_write.take();
+        drop(frame);
+        if let Some(action) = after_write {
             action();
         }
     }
@@ -982,104 +988,99 @@ struct FrameInfo {
     has_resource_tags: bool,
 }
 
-/// 读帧复用的常规缓冲上限，超过该尺寸的大帧解码后归还内存以控制稳态驻留。
-const RETAINED_READ_CAPACITY: usize = 64 * 1024;
-
-/// DOC-16 §2–§4：读取任务持续分派消息，通知中的远端调用由独立读取路径接收响应。
-async fn read_frames<R: AsyncRead + Unpin>(
-    mut input: R,
-    peer: Weak<Inner>,
-    handler: Arc<dyn Handler>,
-    permits: Arc<Semaphore>,
-    notifications: mpsc::Sender<Notification>,
-    mut ended: Ended,
-) {
-    let mut buffer = Vec::new();
-    while let Some((message, frame)) = read_frame(&mut input, &peer, &mut ended, &mut buffer).await
-    {
-        let Some(inner) = peer.upgrade() else { break };
-        if !dispatch_message(
-            Connection(inner),
-            message,
-            frame,
-            &handler,
-            &permits,
-            &notifications,
-        )
-        .await
-        {
-            break;
+impl FrameInfo {
+    fn payload(self, peer: &Connection, value: Value) -> Option<Payload> {
+        match Payload::received(peer, value, self.wire_bytes, self.has_resource_tags) {
+            Ok(payload) => Some(payload),
+            Err(problem) => {
+                peer.0.fail(problem.to_string());
+                None
+            }
         }
+    }
+}
+
+async fn read_exact_or_end<R: AsyncRead + Unpin>(
+    input: &mut R,
+    buf: &mut [u8],
+    ended: &mut Ended,
+) -> Option<std::io::Result<()>> {
+    tokio::select! {
+        _ = ended.changed() => None,
+        read = input.read_exact(buf) => Some(read.map(|_| ())),
     }
 }
 
 /// DOC-15 CP-2、CP-8：长度约束通过后复用或分配消息体缓冲，完整输入交给受限CBOR解码器。
 async fn read_frame<R: AsyncRead + Unpin>(
     input: &mut R,
-    peer: &Weak<Inner>,
+    limits: &Limits,
     ended: &mut Ended,
     buffer: &mut Vec<u8>,
-) -> Option<(Message, FrameInfo)> {
-    let mut length = [0; 4];
-    let read = tokio::select! {
-        _ = ended.changed() => return None,
-        read = input.read_exact(&mut length) => read,
-    };
-    if let Err(problem) = read {
-        fail(peer, format!("插件输出结束：{problem}"));
-        return None;
+) -> Option<std::result::Result<(Message, FrameInfo), String>> {
+    let mut header = [0; 4];
+    if let Err(problem) = read_exact_or_end(input, &mut header, ended).await? {
+        return Some(Err(format!("插件输出结束：{problem}")));
     }
-    let inner = peer.upgrade()?;
-    let size = u32::from_be_bytes(length) as usize;
-    if size == 0 || size > inner.options.limits.max_frame {
-        inner.fail("UP/1 帧长度超出约定");
-        return None;
+    let size = u32::from_be_bytes(header) as usize;
+    if size == 0 || size > limits.max_frame {
+        return Some(Err("UP/1 帧长度超出约定".into()));
     }
-    let limits = inner.options.limits;
-    drop(inner);
     buffer.resize(size, 0);
-    let read = tokio::select! {
-        _ = ended.changed() => return None,
-        read = input.read_exact(buffer) => read,
-    };
-    if let Err(problem) = read {
-        fail(peer, problem.to_string());
-        return None;
+    if let Err(problem) = read_exact_or_end(input, buffer, ended).await? {
+        return Some(Err(problem.to_string()));
     }
-    let decoded = crate::codec::decode_with_tags(buffer, &limits);
+    let decoded = crate::codec::decode_with_tags(buffer, limits);
     if buffer.capacity() > RETAINED_READ_CAPACITY {
         *buffer = Vec::new();
     }
-    match decoded {
-        Ok((message, has_resource_tags)) => Some((
-            message,
-            FrameInfo {
-                wire_bytes: size,
-                has_resource_tags,
-            },
-        )),
-        Err(problem) => {
-            fail(peer, problem.to_string());
-            None
-        }
-    }
+    Some(
+        decoded
+            .map(|(message, has_resource_tags)| {
+                (
+                    message,
+                    FrameInfo {
+                        wire_bytes: size,
+                        has_resource_tags,
+                    },
+                )
+            })
+            .map_err(|problem| problem.to_string()),
+    )
 }
 
-async fn dispatch_message(
-    peer: Connection,
-    message: Message,
-    frame: FrameInfo,
-    handler: &Arc<dyn Handler>,
-    permits: &Arc<Semaphore>,
-    notifications: &mpsc::Sender<Notification>,
-) -> bool {
-    match message {
-        Message::Response { id, result } => receive_response(&peer, id, result, frame),
-        Message::Request { id, method, params } => {
-            receive_request(peer, id, method, params, frame, handler, permits).await
-        }
-        Message::Notification { method, params } => {
-            receive_notification(peer, method, params, frame, handler, notifications).await
+/// DOC-16 §2–§4：读取任务持续分派消息，通知中的远端调用由独立读取路径接收响应。
+async fn read_frames<R: AsyncRead + Unpin>(
+    mut input: R,
+    peer: Weak<Inner>,
+    limits: Limits,
+    handler: Arc<dyn Handler>,
+    permits: Arc<Semaphore>,
+    notifications: mpsc::Sender<Notification>,
+    mut ended: Ended,
+) {
+    let mut buffer = Vec::new();
+    while let Some(frame) = read_frame(&mut input, &limits, &mut ended, &mut buffer).await {
+        let Some(inner) = peer.upgrade() else { break };
+        let (message, info) = match frame {
+            Ok(frame) => frame,
+            Err(reason) => {
+                inner.fail(reason);
+                break;
+            }
+        };
+        let conn = Connection(inner);
+        let keep_going = match message {
+            Message::Response { id, result } => receive_response(&conn, id, result, info),
+            Message::Request { id, method, params } => {
+                receive_request(conn, id, method, params, info, &handler, &permits).await
+            }
+            Message::Notification { method, params } => {
+                receive_notification(conn, method, params, info, &handler, &notifications).await
+            }
+        };
+        if !keep_going {
+            break;
         }
     }
 }
@@ -1088,13 +1089,10 @@ async fn dispatch_message(
 fn receive_response(peer: &Connection, id: u64, result: Result<Value>, frame: FrameInfo) -> bool {
     let result = match result {
         Ok(value) => {
-            match Payload::received(peer, value, frame.wire_bytes, frame.has_resource_tags) {
-                Ok(value) => Ok(value),
-                Err(problem) => {
-                    peer.0.fail(problem.to_string());
-                    return false;
-                }
-            }
+            let Some(payload) = frame.payload(peer, value) else {
+                return false;
+            };
+            Ok(payload)
         }
         Err(problem) => Err(problem),
     };
@@ -1114,6 +1112,22 @@ fn receive_response(peer: &Connection, id: u64, result: Result<Value>, frame: Fr
     true
 }
 
+fn parse_invoke_deadline(
+    peer: &Connection,
+    method: &str,
+    params: &Value,
+) -> Result<Option<Instant>> {
+    if method != "invoke" {
+        return Ok(None);
+    }
+    let Some(value) = parameter_field(params, INVOKE_BUDGET_FIELD) else {
+        return Ok(None);
+    };
+    let ms = value_u64(value).ok_or_else(|| WireError::new(2, "调用预算需要 u64 毫秒值"))?;
+    peer.0.peer_budget.store(true, Ordering::Release);
+    deadline_after(Duration::from_millis(ms)).map(Some)
+}
+
 /// DOC-15 CP-3、CP-5：输入容量与编号登记完成后，在独立任务中执行请求。
 async fn receive_request(
     peer: Connection,
@@ -1124,122 +1138,71 @@ async fn receive_request(
     handler: &Arc<dyn Handler>,
     permits: &Arc<Semaphore>,
 ) -> bool {
-    let params = match Payload::received(&peer, params, frame.wire_bytes, frame.has_resource_tags) {
-        Ok(params) => params,
-        Err(problem) => {
-            peer.0.fail(problem.to_string());
-            return false;
-        }
-    };
-    let deadline = if method == "invoke"
-        && let Some(value) = parameter_field(params.value(), INVOKE_BUDGET_FIELD)
-    {
-        let Some(value) = value
-            .as_integer()
-            .and_then(|value| u64::try_from(value).ok())
-        else {
-            return peer
-                .respond(id, &method, Err(error(2, "调用预算需要 u64 毫秒值")))
-                .await
-                .is_ok();
-        };
-        peer.0.peer_budget.store(true, Ordering::Release);
-        match deadline_after(Duration::from_millis(value)) {
-            Ok(deadline) => Some(deadline),
-            Err(problem) => return peer.respond(id, &method, Err(problem)).await.is_ok(),
-        }
-    } else {
-        None
-    };
-    let permit = match permits.clone().try_acquire_owned() {
-        Ok(permit) => permit,
-        Err(_) => {
-            return peer
-                .respond(id, &method, Err(error(8, "该进程的在途请求容量已满")))
-                .await
-                .is_ok();
-        }
-    };
-    let Ok(cancelled) = register_inbound(&peer, id, &method) else {
+    let Some(params) = frame.payload(&peer, params) else {
         return false;
     };
-    tokio::spawn(serve_request(InboundRequest {
-        peer,
-        handler: handler.clone(),
-        id,
-        method,
-        params,
-        _permit: permit,
-        cancelled,
-        deadline,
-    }));
+    let deadline = match parse_invoke_deadline(&peer, &method, params.value()) {
+        Ok(deadline) => deadline,
+        Err(problem) => return peer.respond(id, &method, Err(problem)).await.is_ok(),
+    };
+    let Ok(permit) = permits.clone().try_acquire_owned() else {
+        return peer
+            .respond(
+                id,
+                &method,
+                Err(WireError::new(8, "该进程的在途请求容量已满")),
+            )
+            .await
+            .is_ok();
+    };
+    let cancelled = {
+        let mut inbound = peer.0.inbound.lock();
+        if inbound.contains_key(&id) {
+            drop(inbound);
+            peer.0.fail("UP/1 在途请求编号重复");
+            return false;
+        }
+        let (cancel, cancelled) = (method == "invoke").then(oneshot::channel).unzip();
+        inbound.insert(id, cancel);
+        cancelled
+    };
+    let invoke = cancelled.map(|cancelled| (cancelled, deadline));
+    let handler = handler.clone();
+    tokio::spawn(async move {
+        let _permit = permit;
+        serve_request(peer, handler, id, method, params, invoke).await;
+    });
     true
 }
 
-struct InboundRequest {
+/// DOC-16 §10：invoke响应取消，apply与清理按各自生命周期结束。
+async fn serve_request(
     peer: Connection,
     handler: Arc<dyn Handler>,
     id: u64,
     method: String,
     params: Payload,
-    _permit: tokio::sync::OwnedSemaphorePermit,
-    cancelled: Option<oneshot::Receiver<()>>,
-    deadline: Option<Instant>,
-}
-
-fn register_inbound(
-    peer: &Connection,
-    id: u64,
-    method: &str,
-) -> std::result::Result<Option<oneshot::Receiver<()>>, ()> {
-    let (cancel, cancelled) = if method == "invoke" {
-        let (send, receive) = oneshot::channel();
-        (Some(send), Some(receive))
-    } else {
-        (None, None)
-    };
-    let duplicate = {
-        let mut inbound = peer.0.inbound.lock();
-        if let std::collections::hash_map::Entry::Vacant(entry) = inbound.entry(id) {
-            entry.insert(cancel);
-            false
-        } else {
-            true
-        }
-    };
-    if duplicate {
-        peer.0.fail("UP/1 在途请求编号重复");
-        Err(())
-    } else {
-        Ok(cancelled)
-    }
-}
-
-/// DOC-16 §10：invoke响应取消，apply与清理按各自生命周期结束。
-async fn serve_request(request: InboundRequest) {
-    let InboundRequest {
-        peer,
-        handler,
-        id,
-        method,
-        params,
-        _permit,
-        cancelled,
-        deadline,
-    } = request;
+    invoke: Option<(oneshot::Receiver<()>, Option<Instant>)>,
+) {
     let label = call_label(&method, params.value());
     let hello = method == "hello";
-    let call = async { handler.request(peer.clone(), method, params).await };
-    let mut result = match (cancelled, deadline) {
-        (Some(cancelled), Some(deadline)) => tokio::select! {
-            result = at_invocation_deadline(deadline, call) => result,
-            _ = cancelled => Err(error(7, "服务调用已取消")),
+    let (cancelled, deadline) = match invoke {
+        Some((cancelled, deadline)) => (Some(cancelled), deadline),
+        None => (None, None),
+    };
+    let call = handler.request(peer.clone(), method, params);
+    let run = async {
+        match deadline {
+            Some(deadline) => at_invocation_deadline(deadline, call).await,
+            None => call.await,
+        }
+    };
+    let mut result = match cancelled {
+        Some(cancelled) => tokio::select! {
+            result = run => result,
+            _ = cancelled => Err(WireError::new(7, "服务调用已取消")),
         },
-        (Some(cancelled), None) => tokio::select! {
-            result = call => result,
-            _ = cancelled => Err(error(7, "服务调用已取消")),
-        },
-        _ => call.await,
+        None => run.await,
     };
     if hello && let Ok(reply) = &mut result {
         set_parameter(
@@ -1248,8 +1211,7 @@ async fn serve_request(request: InboundRequest) {
             Value::Bool(true),
         );
     }
-    let removed = peer.0.inbound.lock().remove(&id);
-    drop(removed);
+    drop(peer.0.inbound.lock().remove(&id));
     if let Err(problem) = peer.respond(id, &label, result).await {
         peer.0.fail(problem.to_string());
     }
@@ -1267,12 +1229,8 @@ async fn receive_notification(
     if method == "cancel" {
         return cancel_request(&peer, &params);
     }
-    let params = match Payload::received(&peer, params, frame.wire_bytes, frame.has_resource_tags) {
-        Ok(params) => params,
-        Err(problem) => {
-            peer.0.fail(problem.to_string());
-            return false;
-        }
+    let Some(params) = frame.payload(&peer, params) else {
+        return false;
     };
     if handler.immediate_notification(&method) {
         if let Err(problem) = handler.notify(peer.clone(), method, params).await {
@@ -1292,15 +1250,7 @@ async fn receive_notification(
 }
 
 fn cancel_request(peer: &Connection, params: &Value) -> bool {
-    let id = match params {
-        Value::Map(fields) => fields.iter().find_map(|(key, value)| {
-            (key.as_text() == Some("id"))
-                .then(|| value.as_integer().and_then(|id| u64::try_from(id).ok()))
-                .flatten()
-        }),
-        _ => None,
-    };
-    let Some(id) = id else {
+    let Some(id) = parameter_field(params, "id").and_then(value_u64) else {
         peer.0.fail("cancel 需要请求编号 id");
         return false;
     };
@@ -1322,20 +1272,6 @@ impl Drop for Pending<'_> {
     }
 }
 
-fn fail(peer: &Weak<Inner>, reason: String) {
-    if let Some(peer) = peer.upgrade() {
-        peer.fail(reason);
-    }
-}
-
-fn error(code: u32, message: impl Into<String>) -> WireError {
-    WireError {
-        code,
-        message: message.into(),
-        detail: Value::Null,
-    }
-}
-
 /// CP-8、DOC-16 §3：编码失败的错误说明方向、调用目标与容量数字，不包含载荷内容。
 fn encoding_error(problem: crate::CodecError, context: &str) -> WireError {
     let code = match &problem {
@@ -1347,14 +1283,7 @@ fn encoding_error(problem: crate::CodecError, context: &str) -> WireError {
 
 /// 调用标签：UP/1 方法名；`invoke` 等携带接口方法名的请求附上该名称。
 fn call_label(method: &str, params: &Value) -> String {
-    let target = match params {
-        Value::Map(entries) => entries.iter().find_map(|(key, value)| match (key, value) {
-            (Value::Text(key), Value::Text(name)) if key == "method" => Some(name.as_str()),
-            _ => None,
-        }),
-        _ => None,
-    };
-    match target {
+    match parameter_field(params, "method").and_then(Value::as_text) {
         Some(name) => format!("{method}（方法 {name}）"),
         None => method.to_owned(),
     }
@@ -1379,9 +1308,6 @@ fn failure_message(reason: String) -> String {
     if reason.len() <= 4096 {
         return reason;
     }
-    let mut end = 4096 - SUFFIX.len();
-    while !reason.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = reason.floor_char_boundary(4096 - SUFFIX.len());
     format!("{}{}", &reason[..end], SUFFIX)
 }
