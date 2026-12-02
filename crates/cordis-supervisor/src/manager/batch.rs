@@ -16,6 +16,7 @@ pub enum BatchReplacement {
         path: PathBuf,
     },
     Process(GroupSpec),
+    Group(GroupLaunch),
 }
 
 /// ADR-0031、ADR-0025：最终部署包含配置与派生视图，remount 标记上下文变化。
@@ -210,13 +211,13 @@ impl Manager {
     /// 失联分组以原启动计划进入同一部署事务，退避由连接监管器安排。
     pub(super) async fn retry_deployment(
         &self,
-        specification: GroupSpec,
+        specification: GroupLaunch,
         cohort: &[Weak<Instance>],
     ) -> Result<()> {
         let members = self.batch_members(&specification.name)?;
         let committed = self
             .execute_deployment_batch(DeploymentBatch {
-                replacements: vec![BatchReplacement::Process(specification)],
+                replacements: vec![BatchReplacement::Group(specification)],
                 before: members.clone(),
                 target: members,
                 states: HashMap::new(),
@@ -375,7 +376,7 @@ impl Manager {
                 .iter()
                 .filter_map(|item| match item {
                     BatchReplacement::Native { group, .. } => Some(group.clone()),
-                    BatchReplacement::Process(_) => None,
+                    BatchReplacement::Process(_) | BatchReplacement::Group(_) => None,
                 })
                 .collect();
             let mut result = manager

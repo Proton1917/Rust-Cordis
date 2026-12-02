@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T12:29:42Z",
-  "updated_at": "2026-12-01T09:13:09Z",
+  "updated_at": "2026-12-02T14:30:03Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -53,9 +53,9 @@
     },
     "Cargo.lock": {
       "role": "observe",
-      "sha256": "3caaeb4030fa81e6e24da68196a9d43b28ec89742896afc684c170211348c941",
-      "size": 110275,
-      "normalized_sha256": "3caaeb4030fa81e6e24da68196a9d43b28ec89742896afc684c170211348c941"
+      "sha256": "34ab1484ab5a35d802958c95d593f8b8be50146b5e9debca9cab7de0fb9298bd",
+      "size": 110307,
+      "normalized_sha256": "34ab1484ab5a35d802958c95d593f8b8be50146b5e9debca9cab7de0fb9298bd"
     },
     "Cargo.toml": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "d306d03aead5763a485e7faa7a39f491c6fdb2dd7f8b5855be73deebc2dc8b33",
-      "size": 198613,
-      "normalized_sha256": "d306d03aead5763a485e7faa7a39f491c6fdb2dd7f8b5855be73deebc2dc8b33"
+      "sha256": "61f5a0329912753540b1758eb3bea0cfd1806b6420d6384b0399707e24214b59",
+      "size": 199383,
+      "normalized_sha256": "61f5a0329912753540b1758eb3bea0cfd1806b6420d6384b0399707e24214b59"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -167,9 +167,9 @@
     },
     "benchmarks/direct-call/driver/Cargo.lock": {
       "role": "observe",
-      "sha256": "245897a09a798ec369e0f7b22f2ae9781dcd31905b06c199aec8c0788a3dcc85",
-      "size": 16274,
-      "normalized_sha256": "245897a09a798ec369e0f7b22f2ae9781dcd31905b06c199aec8c0788a3dcc85"
+      "sha256": "d809a1980d6824661cd55ff3cfc73b8bdaf8845c3e0492e4359d53f7b13201cc",
+      "size": 17088,
+      "normalized_sha256": "d809a1980d6824661cd55ff3cfc73b8bdaf8845c3e0492e4359d53f7b13201cc"
     },
     "benchmarks/direct-call/driver/Cargo.toml": {
       "role": "index",
@@ -509,9 +509,9 @@
     },
     "crates/cordis-dev/src/pack/mod.rs": {
       "role": "index",
-      "sha256": "7cc685064387547da95bb487df344ba7b016f1dafb91a53754ca79ffbfe990f6",
-      "size": 14950,
-      "normalized_sha256": "7cc685064387547da95bb487df344ba7b016f1dafb91a53754ca79ffbfe990f6"
+      "sha256": "c805ad347f031222697d4103360f97ad065614a89e5c0be2d5475460dcf82820",
+      "size": 15337,
+      "normalized_sha256": "c805ad347f031222697d4103360f97ad065614a89e5c0be2d5475460dcf82820"
     },
     "crates/cordis-dev/src/pack/platform.rs": {
       "role": "index",
@@ -539,9 +539,9 @@
     },
     "crates/cordis-dev/src/pack/signing.rs": {
       "role": "index",
-      "sha256": "7505ed06e1e6a3657094b10bc92c469594fa1058e12deba4b5701647062db638",
-      "size": 4456,
-      "normalized_sha256": "7505ed06e1e6a3657094b10bc92c469594fa1058e12deba4b5701647062db638"
+      "sha256": "39c7cfa35b6096b03b0722eb0f9b97e7a6de6cebbc6d4aa4982daef9f02d61a8",
+      "size": 4824,
+      "normalized_sha256": "39c7cfa35b6096b03b0722eb0f9b97e7a6de6cebbc6d4aa4982daef9f02d61a8"
     },
     "crates/cordis-dev/src/receipts.rs": {
       "role": "index",
@@ -551,9 +551,9 @@
     },
     "crates/cordis-dev/src/scaffold.rs": {
       "role": "index",
-      "sha256": "88c08d46abd1cc532e68217041e428b9e06ff06780c7444abe93dda0db3927de",
+      "sha256": "2c115e4cd79b5f28f07ad7509029525880694e341efcf6c4064b3c508e5e4b70",
       "size": 11452,
-      "normalized_sha256": "88c08d46abd1cc532e68217041e428b9e06ff06780c7444abe93dda0db3927de"
+      "normalized_sha256": "2c115e4cd79b5f28f07ad7509029525880694e341efcf6c4064b3c508e5e4b70"
     },
     "crates/cordis-dev/src/scaffold/http.rs": {
       "role": "index",
@@ -719,9 +719,15 @@
     },
     "crates/cordis-host/src/abi.rs": {
       "role": "index",
-      "sha256": "c30498b43b34d69a53d24475c36938ecbb78f06250c32eb3e7e8b45b2802c10b",
-      "size": 6765,
-      "normalized_sha256": "c30498b43b34d69a53d24475c36938ecbb78f06250c32eb3e7e8b45b2802c10b"
+      "sha256": "4a668c403b78dd4aec4845fcbc3248a770a82c1873ba5d8a7bb7d3532bfad2bc",
+      "size": 8065,
+      "normalized_sha256": "4a668c403b78dd4aec4845fcbc3248a770a82c1873ba5d8a7bb7d3532bfad2bc"
+    },
+    "crates/cordis-host/src/abi/handles.rs": {
+      "role": "index",
+      "sha256": "e124da7233049d694dffd032c10729f324e317d8f147a7807b3b287545d07359",
+      "size": 3372,
+      "normalized_sha256": "e124da7233049d694dffd032c10729f324e317d8f147a7807b3b287545d07359"
     },
     "crates/cordis-host/src/callback.rs": {
       "role": "index",
@@ -737,21 +743,21 @@
     },
     "crates/cordis-host/src/host.rs": {
       "role": "index",
-      "sha256": "f84e5ba01d79df6efecae47acc69b90bd3a7519835f61a4335fe488ec83e783f",
-      "size": 16685,
-      "normalized_sha256": "f84e5ba01d79df6efecae47acc69b90bd3a7519835f61a4335fe488ec83e783f"
+      "sha256": "b1f4c331a0e5d536be4808c989990f647ae1f32a6c3652cdd8a9182aa6cb9cc0",
+      "size": 18700,
+      "normalized_sha256": "b1f4c331a0e5d536be4808c989990f647ae1f32a6c3652cdd8a9182aa6cb9cc0"
     },
     "crates/cordis-host/src/host/client.rs": {
       "role": "index",
-      "sha256": "8db828a89a10a3b46d521ac310bc451c22dce05ba92a96498e749f5d2930e968",
-      "size": 10123,
-      "normalized_sha256": "8db828a89a10a3b46d521ac310bc451c22dce05ba92a96498e749f5d2930e968"
+      "sha256": "f95bfd1a43f2ede582658fbab96b8b1e39f467c4e7588f8e2039995c181445d7",
+      "size": 10256,
+      "normalized_sha256": "f95bfd1a43f2ede582658fbab96b8b1e39f467c4e7588f8e2039995c181445d7"
     },
     "crates/cordis-host/src/host/protocol.rs": {
       "role": "index",
-      "sha256": "dd177ec614e723ac75db729802a2a453d6af39c29034230f6d5424cfca0cb881",
-      "size": 12580,
-      "normalized_sha256": "dd177ec614e723ac75db729802a2a453d6af39c29034230f6d5424cfca0cb881"
+      "sha256": "a0d64d03b1ea8a417882245f601b5dad85fb057c358c1d63fc522f36fe57bce8",
+      "size": 12805,
+      "normalized_sha256": "a0d64d03b1ea8a417882245f601b5dad85fb057c358c1d63fc522f36fe57bce8"
     },
     "crates/cordis-host/src/jobs.rs": {
       "role": "index",
@@ -761,9 +767,9 @@
     },
     "crates/cordis-host/src/lease.rs": {
       "role": "index",
-      "sha256": "d9671883864e566a872c508e45df0eeb1e28a5b5e70c3058947a11a38189b66e",
-      "size": 17776,
-      "normalized_sha256": "d9671883864e566a872c508e45df0eeb1e28a5b5e70c3058947a11a38189b66e"
+      "sha256": "b74bd9f6ebe877cf56fa4b9d3c322fa65975142ac4eec594b44d560a22cfecee",
+      "size": 18247,
+      "normalized_sha256": "b74bd9f6ebe877cf56fa4b9d3c322fa65975142ac4eec594b44d560a22cfecee"
     },
     "crates/cordis-host/src/lib.rs": {
       "role": "index",
@@ -773,9 +779,9 @@
     },
     "crates/cordis-host/src/library.rs": {
       "role": "index",
-      "sha256": "198eb6c99f280a10ebad82e9baaa67fbd707c4640352747a6c7e49119dd04709",
-      "size": 17570,
-      "normalized_sha256": "198eb6c99f280a10ebad82e9baaa67fbd707c4640352747a6c7e49119dd04709"
+      "sha256": "497bcde386a22af9c60ca1d8328884d8fe7941889dcca7e80ed825a506ef2f20",
+      "size": 17705,
+      "normalized_sha256": "497bcde386a22af9c60ca1d8328884d8fe7941889dcca7e80ed825a506ef2f20"
     },
     "crates/cordis-host/src/main.rs": {
       "role": "index",
@@ -797,9 +803,9 @@
     },
     "crates/cordis-host/src/objects.rs": {
       "role": "index",
-      "sha256": "71f9a9fc4a1b94d82ef24a2f0ded555f343aff98206a784f536630ca05fc1d3f",
-      "size": 5841,
-      "normalized_sha256": "71f9a9fc4a1b94d82ef24a2f0ded555f343aff98206a784f536630ca05fc1d3f"
+      "sha256": "3006a3063e5ddef1b965423cf2c66eb1cf4fe689108d4c725f9c7cc5c1764ea8",
+      "size": 5868,
+      "normalized_sha256": "3006a3063e5ddef1b965423cf2c66eb1cf4fe689108d4c725f9c7cc5c1764ea8"
     },
     "crates/cordis-host/src/verification.rs": {
       "role": "index",
@@ -815,9 +821,9 @@
     },
     "crates/cordis-host/tests/driver/Cargo.lock": {
       "role": "observe",
-      "sha256": "11ed39fe56b60421b70060dab50f8a388a997436b8c0621e020d8a24914a31f1",
-      "size": 16619,
-      "normalized_sha256": "11ed39fe56b60421b70060dab50f8a388a997436b8c0621e020d8a24914a31f1"
+      "sha256": "36f1c8065bf003187f7ef4e4e6c9d493a6b7f92c61dd0fb475164f36487bd516",
+      "size": 17417,
+      "normalized_sha256": "36f1c8065bf003187f7ef4e4e6c9d493a6b7f92c61dd0fb475164f36487bd516"
     },
     "crates/cordis-host/tests/driver/Cargo.toml": {
       "role": "observe",
@@ -965,9 +971,9 @@
     },
     "crates/cordis-process/src/lib.rs": {
       "role": "index",
-      "sha256": "7727921a41aa8859036767f7ed9efa2eef8a2d69a7d15a000f5b47fe0d82fd0e",
-      "size": 11428,
-      "normalized_sha256": "7727921a41aa8859036767f7ed9efa2eef8a2d69a7d15a000f5b47fe0d82fd0e"
+      "sha256": "edd422d4fba263a67cb2ff4312200642b4831f76970b041c7556626d6c2a7d07",
+      "size": 12978,
+      "normalized_sha256": "edd422d4fba263a67cb2ff4312200642b4831f76970b041c7556626d6c2a7d07"
     },
     "crates/cordis-process/src/platform.rs": {
       "role": "index",
@@ -1043,15 +1049,15 @@
     },
     "crates/cordis-runtime/Cargo.toml": {
       "role": "index",
-      "sha256": "bf1d0f0bf9b7c051e3c9d9d44b71d60493d49f8fe86426d3644cc382bd4e6429",
-      "size": 828,
-      "normalized_sha256": "bf1d0f0bf9b7c051e3c9d9d44b71d60493d49f8fe86426d3644cc382bd4e6429"
+      "sha256": "0a8213b091e342dde824c7b0a825ea8e71230186b98658cc86b06aa6627f14d9",
+      "size": 870,
+      "normalized_sha256": "0a8213b091e342dde824c7b0a825ea8e71230186b98658cc86b06aa6627f14d9"
     },
     "crates/cordis-runtime/fuzz/Cargo.lock": {
       "role": "observe",
-      "sha256": "d829039846c0aac817a5e35a5dade3455b87e1feb88d9480dee657b4e633fc17",
-      "size": 29566,
-      "normalized_sha256": "d829039846c0aac817a5e35a5dade3455b87e1feb88d9480dee657b4e633fc17"
+      "sha256": "d88d7800ed97673afa098a7f1f90efa61a42dc2b8344b8cf16fb608372974a02",
+      "size": 32367,
+      "normalized_sha256": "d88d7800ed97673afa098a7f1f90efa61a42dc2b8344b8cf16fb608372974a02"
     },
     "crates/cordis-runtime/fuzz/Cargo.toml": {
       "role": "index",
@@ -1085,15 +1091,15 @@
     },
     "crates/cordis-runtime/src/catalog.rs": {
       "role": "index",
-      "sha256": "e64935057429f39cbc8b837c190b9fa9bbd98c432ff8696c626c808f4af703d1",
-      "size": 15142,
-      "normalized_sha256": "e64935057429f39cbc8b837c190b9fa9bbd98c432ff8696c626c808f4af703d1"
+      "sha256": "7cebee061e20dc9d20a20482457239de27ad30af458b882420dcab93271a4a22",
+      "size": 17774,
+      "normalized_sha256": "7cebee061e20dc9d20a20482457239de27ad30af458b882420dcab93271a4a22"
     },
     "crates/cordis-runtime/src/cli.rs": {
       "role": "index",
-      "sha256": "886a11d9c02eca93a9228b2d62f29eee0dda9a5efb9bf7636a6077f5cdc42635",
-      "size": 7552,
-      "normalized_sha256": "886a11d9c02eca93a9228b2d62f29eee0dda9a5efb9bf7636a6077f5cdc42635"
+      "sha256": "c76a1178949ae82058ed9b48fc04421e92ca41a9e2f360632cc48ced11bf4ff8",
+      "size": 8020,
+      "normalized_sha256": "c76a1178949ae82058ed9b48fc04421e92ca41a9e2f360632cc48ced11bf4ff8"
     },
     "crates/cordis-runtime/src/cli/service.rs": {
       "role": "index",
@@ -1115,9 +1121,9 @@
     },
     "crates/cordis-runtime/src/config.rs": {
       "role": "index",
-      "sha256": "9e9e5c8420527d94235f8ee1d56d90b18d3ba2a041e80dbd72aad0789c26b49c",
-      "size": 13470,
-      "normalized_sha256": "9e9e5c8420527d94235f8ee1d56d90b18d3ba2a041e80dbd72aad0789c26b49c"
+      "sha256": "68d1234532a799327d98b6346d23934dab129354dd90e86c2d9ef6b64555ea1e",
+      "size": 14095,
+      "normalized_sha256": "68d1234532a799327d98b6346d23934dab129354dd90e86c2d9ef6b64555ea1e"
     },
     "crates/cordis-runtime/src/config/scopes.rs": {
       "role": "index",
@@ -1133,15 +1139,15 @@
     },
     "crates/cordis-runtime/src/control.rs": {
       "role": "index",
-      "sha256": "310d52e2941bff27b9a704bbc41baffe410471abcb3ee794d26635a58b9cbb58",
-      "size": 25151,
-      "normalized_sha256": "310d52e2941bff27b9a704bbc41baffe410471abcb3ee794d26635a58b9cbb58"
+      "sha256": "b8e61716f12c88570ff0432be3dbc8793b6386b9ddadb2130c556e1c635e5c7e",
+      "size": 25156,
+      "normalized_sha256": "b8e61716f12c88570ff0432be3dbc8793b6386b9ddadb2130c556e1c635e5c7e"
     },
     "crates/cordis-runtime/src/control/batch.rs": {
       "role": "index",
-      "sha256": "f987b373987a1f241e6f9d3f2bb463c170ba0fb5829326a73b0dad2a276246c8",
-      "size": 28535,
-      "normalized_sha256": "f987b373987a1f241e6f9d3f2bb463c170ba0fb5829326a73b0dad2a276246c8"
+      "sha256": "b6a0eb2abf58939c96bc2ac1d4d631e676355a26c74c8322eca7bca63d92fdd0",
+      "size": 28544,
+      "normalized_sha256": "b6a0eb2abf58939c96bc2ac1d4d631e676355a26c74c8322eca7bca63d92fdd0"
     },
     "crates/cordis-runtime/src/control/contract.rs": {
       "role": "index",
@@ -1175,9 +1181,9 @@
     },
     "crates/cordis-runtime/src/deployment.rs": {
       "role": "index",
-      "sha256": "56154750e69cf0f42fec27c56e41163a68a60b3919ad6a253fd700f4c77a275d",
-      "size": 7263,
-      "normalized_sha256": "56154750e69cf0f42fec27c56e41163a68a60b3919ad6a253fd700f4c77a275d"
+      "sha256": "5e4c5faace7633ba834eccd35ffe81f12fdb3406eaaa85407a2ce3e8a5bc1bd1",
+      "size": 7331,
+      "normalized_sha256": "5e4c5faace7633ba834eccd35ffe81f12fdb3406eaaa85407a2ce3e8a5bc1bd1"
     },
     "crates/cordis-runtime/src/executor.rs": {
       "role": "index",
@@ -1223,9 +1229,9 @@
     },
     "crates/cordis-runtime/src/runtime.rs": {
       "role": "index",
-      "sha256": "650ca93f9aab4ec1daa187c1a526f5d9daddb11bd60d0a8a0b0435868823a249",
-      "size": 30792,
-      "normalized_sha256": "650ca93f9aab4ec1daa187c1a526f5d9daddb11bd60d0a8a0b0435868823a249"
+      "sha256": "260611a104f634b884851e9987e45e2326b6e032ef931e7a5bbc1829aa1e9869",
+      "size": 33851,
+      "normalized_sha256": "260611a104f634b884851e9987e45e2326b6e032ef931e7a5bbc1829aa1e9869"
     },
     "crates/cordis-runtime/src/runtime/owner.rs": {
       "role": "index",
@@ -1619,9 +1625,9 @@
     },
     "crates/cordis-supervisor/Cargo.toml": {
       "role": "index",
-      "sha256": "c58c6cb2c775b3658cdc6b1c6f50286bf024221a4029c96f8fb6de673e4d9a46",
-      "size": 698,
-      "normalized_sha256": "c58c6cb2c775b3658cdc6b1c6f50286bf024221a4029c96f8fb6de673e4d9a46"
+      "sha256": "734b76c240441cde11d33000e25d42ed5d86a678e06e960bf708d887390d0c99",
+      "size": 740,
+      "normalized_sha256": "734b76c240441cde11d33000e25d42ed5d86a678e06e960bf708d887390d0c99"
     },
     "crates/cordis-supervisor/src/lib.rs": {
       "role": "index",
@@ -1631,15 +1637,15 @@
     },
     "crates/cordis-supervisor/src/manager.rs": {
       "role": "index",
-      "sha256": "b9d06eec418325eb536ccd9dfd3aa12489ecbf57bc1f248be1cb69442f563269",
-      "size": 20932,
-      "normalized_sha256": "b9d06eec418325eb536ccd9dfd3aa12489ecbf57bc1f248be1cb69442f563269"
+      "sha256": "4cdd8a2591023d7e200acb5e22c9ac2c91bb5733818c0a8a6623bd34a8e59103",
+      "size": 20954,
+      "normalized_sha256": "4cdd8a2591023d7e200acb5e22c9ac2c91bb5733818c0a8a6623bd34a8e59103"
     },
     "crates/cordis-supervisor/src/manager/batch.rs": {
       "role": "index",
-      "sha256": "137cb07a6de6c941e2112703b6e769ea7eeaeea5ee5eec8f18de194b4f337f28",
-      "size": 22098,
-      "normalized_sha256": "137cb07a6de6c941e2112703b6e769ea7eeaeea5ee5eec8f18de194b4f337f28"
+      "sha256": "6433a892becfe15506404abe644a43351b6e0f09f7c99d241dd51d58fbf31204",
+      "size": 22151,
+      "normalized_sha256": "6433a892becfe15506404abe644a43351b6e0f09f7c99d241dd51d58fbf31204"
     },
     "crates/cordis-supervisor/src/manager/batch/apply.rs": {
       "role": "index",
@@ -1649,9 +1655,9 @@
     },
     "crates/cordis-supervisor/src/manager/batch/prepare.rs": {
       "role": "index",
-      "sha256": "d067ed97443acb17f20fb50e2af3045f5a8c5abaae6eff9ff482cb34e4450839",
-      "size": 17417,
-      "normalized_sha256": "d067ed97443acb17f20fb50e2af3045f5a8c5abaae6eff9ff482cb34e4450839"
+      "sha256": "ade3092bdee56ce84da7e48f1a3dbcee461e17b5672c55d9365157d43b971604",
+      "size": 17591,
+      "normalized_sha256": "ade3092bdee56ce84da7e48f1a3dbcee461e17b5672c55d9365157d43b971604"
     },
     "crates/cordis-supervisor/src/manager/generation.rs": {
       "role": "index",
@@ -1673,9 +1679,9 @@
     },
     "crates/cordis-supervisor/src/manager/lifecycle.rs": {
       "role": "index",
-      "sha256": "d184daef40e35f6d8cb67ab1beb6e3443ec8f27296d9bfc499e66d36db9acc5b",
-      "size": 16572,
-      "normalized_sha256": "d184daef40e35f6d8cb67ab1beb6e3443ec8f27296d9bfc499e66d36db9acc5b"
+      "sha256": "6e04c7fb7f841f9d4849eba65b5698cf542c16099637d6503f3f36fa716357b8",
+      "size": 17379,
+      "normalized_sha256": "6e04c7fb7f841f9d4849eba65b5698cf542c16099637d6503f3f36fa716357b8"
     },
     "crates/cordis-supervisor/src/manager/lifecycle/instances.rs": {
       "role": "index",
@@ -1703,15 +1709,15 @@
     },
     "crates/cordis-supervisor/src/manager/model.rs": {
       "role": "index",
-      "sha256": "911bd14696f6a347d0a2efedad42783cf9ebd1ffe8e1520946b336b8337c7658",
-      "size": 5072,
-      "normalized_sha256": "911bd14696f6a347d0a2efedad42783cf9ebd1ffe8e1520946b336b8337c7658"
+      "sha256": "fb9bf0b24926ba8b1b10b696eb19322f88bf6ee68566f84b25b15bb277098d91",
+      "size": 5546,
+      "normalized_sha256": "fb9bf0b24926ba8b1b10b696eb19322f88bf6ee68566f84b25b15bb277098d91"
     },
     "crates/cordis-supervisor/src/manager/native.rs": {
       "role": "index",
-      "sha256": "ccade357014fa4b5b1b396b9a0683179da50c6902074c6f3c93656a776e2a538",
-      "size": 15322,
-      "normalized_sha256": "ccade357014fa4b5b1b396b9a0683179da50c6902074c6f3c93656a776e2a538"
+      "sha256": "e0da5949a49c839a88a222be7d173646d654c1d257f4d97fd6537a6e23fdfffa",
+      "size": 15774,
+      "normalized_sha256": "e0da5949a49c839a88a222be7d173646d654c1d257f4d97fd6537a6e23fdfffa"
     },
     "crates/cordis-supervisor/src/manager/routing.rs": {
       "role": "index",
@@ -1721,9 +1727,9 @@
     },
     "crates/cordis-supervisor/src/manager/transition.rs": {
       "role": "index",
-      "sha256": "c8c9b8aa9c581316346ccd926219dc0310863fb2b3bcf82166b76e8516d44712",
-      "size": 11733,
-      "normalized_sha256": "c8c9b8aa9c581316346ccd926219dc0310863fb2b3bcf82166b76e8516d44712"
+      "sha256": "d6eda0e090aaed87ce0f1e4487577c2d85ffa3d7016ff712008c2eeb65972db5",
+      "size": 11788,
+      "normalized_sha256": "d6eda0e090aaed87ce0f1e4487577c2d85ffa3d7016ff712008c2eeb65972db5"
     },
     "crates/cordis-supervisor/src/manager/trusted.rs": {
       "role": "index",
@@ -1811,9 +1817,9 @@
     },
     "crates/cordis-types/src/lib.rs": {
       "role": "index",
-      "sha256": "6a443aaa88e6b0e40b1cc2056f39efdf883f7d4f485400a12dfbee1b44208943",
-      "size": 5648,
-      "normalized_sha256": "6a443aaa88e6b0e40b1cc2056f39efdf883f7d4f485400a12dfbee1b44208943"
+      "sha256": "ba480429a734bc6ac82056b5ee145244f5bfae0b6b7b4dfcb12bc94f69db0f82",
+      "size": 6125,
+      "normalized_sha256": "ba480429a734bc6ac82056b5ee145244f5bfae0b6b7b4dfcb12bc94f69db0f82"
     },
     "crates/cordis-types/src/registry.rs": {
       "role": "index",
@@ -2279,9 +2285,9 @@
     },
     "docs/00-strategy.md": {
       "role": "index",
-      "sha256": "39c2d225013cb16f3e0a5482ff9b0d7a770a739c3c3540d9c5fd4ca7b1c580e4",
-      "size": 2629,
-      "normalized_sha256": "39c2d225013cb16f3e0a5482ff9b0d7a770a739c3c3540d9c5fd4ca7b1c580e4"
+      "sha256": "c71f4aea1cc8e31aed09a10ac414c2abb07b57e6bf622095b19abaa552639701",
+      "size": 2807,
+      "normalized_sha256": "c71f4aea1cc8e31aed09a10ac414c2abb07b57e6bf622095b19abaa552639701"
     },
     "docs/01-semantics.md": {
       "role": "index",
@@ -2339,9 +2345,9 @@
     },
     "docs/15-universal-socket.md": {
       "role": "index",
-      "sha256": "002b0edf15c6ff5eeeacee601feca038c034bce7028bf9b96db7198cafd34963",
-      "size": 8685,
-      "normalized_sha256": "002b0edf15c6ff5eeeacee601feca038c034bce7028bf9b96db7198cafd34963"
+      "sha256": "a0b6689f562363e58e8e261a7a34766aa43591727e0502d67a77bf879b9dbce7",
+      "size": 8514,
+      "normalized_sha256": "a0b6689f562363e58e8e261a7a34766aa43591727e0502d67a77bf879b9dbce7"
     },
     "docs/16-up1-protocol.md": {
       "role": "index",
@@ -2381,9 +2387,9 @@
     },
     "docs/PROGRESS.md": {
       "role": "index",
-      "sha256": "e382d23c7609a329cbfb56562f1a0f8b85ded488c8e4297fca632020acc0d689",
-      "size": 5958,
-      "normalized_sha256": "e382d23c7609a329cbfb56562f1a0f8b85ded488c8e4297fca632020acc0d689"
+      "sha256": "8a05272ab5bc11f67545850c3080e14c42affd338e8af0d46946850325c6f8a9",
+      "size": 6198,
+      "normalized_sha256": "8a05272ab5bc11f67545850c3080e14c42affd338e8af0d46946850325c6f8a9"
     },
     "docs/abi/v1-layout.txt": {
       "role": "index",
@@ -2501,9 +2507,9 @@
     },
     "docs/adr/0018-core-isolation.md": {
       "role": "index",
-      "sha256": "ec08873a018d50b8255b1cc873db9c3252d4c726df1222cd0dd8fe3bcbf2c7d0",
-      "size": 534,
-      "normalized_sha256": "ec08873a018d50b8255b1cc873db9c3252d4c726df1222cd0dd8fe3bcbf2c7d0"
+      "sha256": "079d85a6f4e7a1b1aa1bddaa1de28b3c2b2b7bc2f0dd08c15c3ec5d197920bc1",
+      "size": 739,
+      "normalized_sha256": "079d85a6f4e7a1b1aa1bddaa1de28b3c2b2b7bc2f0dd08c15c3ec5d197920bc1"
     },
     "docs/adr/0019-two-sockets.md": {
       "role": "index",
@@ -2875,9 +2881,9 @@
     },
     "docs/guide.md": {
       "role": "index",
-      "sha256": "3580fbce3ed2afc410ecd75dba4ed929dd3bb14833b9e81506af19e303f7fe4a",
-      "size": 10238,
-      "normalized_sha256": "3580fbce3ed2afc410ecd75dba4ed929dd3bb14833b9e81506af19e303f7fe4a"
+      "sha256": "5ea1d5e2bb6d4395988e1d5678af386237d92a8b2f0d3fbf7027c9a5b835b901",
+      "size": 10566,
+      "normalized_sha256": "5ea1d5e2bb6d4395988e1d5678af386237d92a8b2f0d3fbf7027c9a5b835b901"
     },
     "docs/history/progress-2026-11-16.md": {
       "role": "index",
@@ -5401,9 +5407,9 @@
     },
     "skills/cordis-first-principles/SKILL.md": {
       "role": "index",
-      "sha256": "135f6a7008274d00b361a4ea53be4850e9e88813762c157ca9817623138d03c6",
-      "size": 7774,
-      "normalized_sha256": "135f6a7008274d00b361a4ea53be4850e9e88813762c157ca9817623138d03c6"
+      "sha256": "bc3ab3550f8f6cf9f62cc7af3f597be9d569f44b8750b2ef1b35cda1aede1992",
+      "size": 7864,
+      "normalized_sha256": "bc3ab3550f8f6cf9f62cc7af3f597be9d569f44b8750b2ef1b35cda1aede1992"
     },
     "skills/cordis-first-principles/references/calls.md": {
       "role": "index",
@@ -5413,9 +5419,9 @@
     },
     "skills/cordis-first-principles/references/deployment.md": {
       "role": "index",
-      "sha256": "dbee047cfb9e49b94651462f57c4d004a851b976703fb1cacd0110a1bc7e4cfb",
-      "size": 14463,
-      "normalized_sha256": "dbee047cfb9e49b94651462f57c4d004a851b976703fb1cacd0110a1bc7e4cfb"
+      "sha256": "1d769a19182aedd4225af90826174742c08767c7fe953461fab0a078a499400f",
+      "size": 14798,
+      "normalized_sha256": "1d769a19182aedd4225af90826174742c08767c7fe953461fab0a078a499400f"
     },
     "skills/cordis-first-principles/references/dynamic.md": {
       "role": "index",
@@ -5437,21 +5443,21 @@
     },
     "skills/cordis-first-principles/references/packaging.md": {
       "role": "index",
-      "sha256": "c29ad1c97bfd66a7cc76f10f6440f7817dafe3cd6724646de3eb2d6d250c8e4a",
-      "size": 7102,
-      "normalized_sha256": "c29ad1c97bfd66a7cc76f10f6440f7817dafe3cd6724646de3eb2d6d250c8e4a"
+      "sha256": "df779b530510498d69c5a83b226d3097afc8bd27b78144d7af69fe6998dc8420",
+      "size": 7410,
+      "normalized_sha256": "df779b530510498d69c5a83b226d3097afc8bd27b78144d7af69fe6998dc8420"
     },
     "skills/cordis-first-principles/references/plugin-basics.md": {
       "role": "index",
-      "sha256": "5756252728aa5cc8940dc63853a5a8de6a83144549ff60ce4593a947910aef7f",
-      "size": 3855,
-      "normalized_sha256": "5756252728aa5cc8940dc63853a5a8de6a83144549ff60ce4593a947910aef7f"
+      "sha256": "6f872b8059759b844a03622f295731b69228f56604508a9d14582492fc955887",
+      "size": 3737,
+      "normalized_sha256": "6f872b8059759b844a03622f295731b69228f56604508a9d14582492fc955887"
     },
     "skills/cordis-first-principles/references/principles.md": {
       "role": "index",
-      "sha256": "8e4711b96b805f6608797ea7cf1f7896c1916207037fd707a3025c4bcd1d09bf",
-      "size": 13358,
-      "normalized_sha256": "8e4711b96b805f6608797ea7cf1f7896c1916207037fd707a3025c4bcd1d09bf"
+      "sha256": "db082f5c87862b9928ed72dafcf9bd85af0cba33c574f5cc370fa2de031089fe",
+      "size": 13281,
+      "normalized_sha256": "db082f5c87862b9928ed72dafcf9bd85af0cba33c574f5cc370fa2de031089fe"
     },
     "skills/cordis-first-principles/references/python.md": {
       "role": "index",
@@ -6343,21 +6349,21 @@
     },
     "tools/release.py": {
       "role": "index",
-      "sha256": "02256dfdfa22fb9abd17cb77fc05f7f0150415d85613c11be28e25a5e97b7787",
-      "size": 16340,
-      "normalized_sha256": "02256dfdfa22fb9abd17cb77fc05f7f0150415d85613c11be28e25a5e97b7787"
+      "sha256": "f5c1f8ab108ade653585983e7dc7fd5fca767d7ace6736e9f6b7f8f3a0f4e64e",
+      "size": 16160,
+      "normalized_sha256": "f5c1f8ab108ade653585983e7dc7fd5fca767d7ace6736e9f6b7f8f3a0f4e64e"
     },
     "tools/release/README.md": {
       "role": "index",
-      "sha256": "fba3e870f7176170284ff18958e4f810c71b03f49104eadc811826aab953daa1",
-      "size": 2873,
-      "normalized_sha256": "fba3e870f7176170284ff18958e4f810c71b03f49104eadc811826aab953daa1"
+      "sha256": "aa9b31b72c9b7ffc593f10c1eeb318e192bc67ddec18a1f4d9b9277055597145",
+      "size": 2887,
+      "normalized_sha256": "aa9b31b72c9b7ffc593f10c1eeb318e192bc67ddec18a1f4d9b9277055597145"
     },
     "tools/release/cordis.toml": {
       "role": "index",
-      "sha256": "1d5f31339e442dbfbc9b00d4b12d7eaf9fb8552cbb713c19f0091159b5f09282",
-      "size": 212,
-      "normalized_sha256": "1d5f31339e442dbfbc9b00d4b12d7eaf9fb8552cbb713c19f0091159b5f09282"
+      "sha256": "86d6d61f3b1a7d0356b75647aa22c62c27d360a2a7b98ccfb33522ca76b6d313",
+      "size": 232,
+      "normalized_sha256": "86d6d61f3b1a7d0356b75647aa22c62c27d360a2a7b98ccfb33522ca76b6d313"
     },
     "tools/release/smoke.py": {
       "role": "index",

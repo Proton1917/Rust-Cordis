@@ -6,12 +6,32 @@ use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, time::Duration};
 
 #[derive(Clone)]
-pub struct GroupSpec {
+pub struct GroupSpec<C = Vec<String>> {
     pub name: String,
-    pub command: Vec<String>,
+    pub command: C,
     pub directory: PathBuf,
     pub peer: PeerOptions,
     pub restart: RestartPolicy,
+}
+
+#[derive(Clone)]
+pub enum GroupProgram {
+    Process(Vec<String>),
+    Embedded(cordis_host::host::HostOptions),
+}
+
+pub type GroupLaunch = GroupSpec<GroupProgram>;
+
+impl From<GroupSpec> for GroupLaunch {
+    fn from(spec: GroupSpec) -> Self {
+        Self {
+            name: spec.name,
+            command: GroupProgram::Process(spec.command),
+            directory: spec.directory,
+            peer: spec.peer,
+            restart: spec.restart,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -131,6 +131,8 @@ impl Locations {
         let sources = sources.canonicalize().map_err(io_error)?;
         let work = if app {
             config::resolve_path(project, &configuration.runtime.state_dir)
+                .canonicalize()
+                .map_err(io_error)?
         } else {
             project.to_owned()
         };

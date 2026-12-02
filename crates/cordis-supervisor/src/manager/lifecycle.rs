@@ -17,7 +17,11 @@ pub(super) use state::{Frozen, Transition};
 
 impl Manager {
     /// CP-1、CP-6：准备独立进程并握手，接受其描述符后建立核心分组。
-    pub async fn attach_group(&self, specification: GroupSpec) -> Result<GroupSnapshot> {
+    pub async fn attach_group(
+        &self,
+        specification: impl Into<GroupLaunch>,
+    ) -> Result<GroupSnapshot> {
+        let specification = specification.into();
         self.transaction(move |manager| async move {
             validate_name(&specification.name)?;
             if manager
@@ -32,7 +36,7 @@ impl Manager {
             let name = specification.name.clone();
             manager
                 .restore_declared(
-                    vec![BatchReplacement::Process(specification)],
+                    vec![BatchReplacement::Group(specification)],
                     vec![],
                     HashMap::new(),
                 )
@@ -105,7 +109,7 @@ impl Manager {
     /// CP-4、CP-7：启动拥有型进程；握手失败时先终止并回收，再交回原错误。
     pub(super) async fn prepare_launch(
         &self,
-        specification: GroupSpec,
+        specification: GroupLaunch,
     ) -> Result<(Arc<GroupGeneration>, LaunchPlan)> {
         let generation = self.prepare_process(&specification).await?;
         match self.launch_plan(specification, &generation).await {
@@ -120,7 +124,7 @@ impl Manager {
     /// CP-4、CP-7：初始连接的错误由进程拥有者统一退出和回收。
     pub(super) async fn prepare_process(
         &self,
-        specification: &GroupSpec,
+        specification: &GroupLaunch,
     ) -> Result<Arc<GroupGeneration>> {
         let weak = Arc::downgrade(&self.0);
         let log = Arc::new(move |id, line| {
@@ -128,15 +132,31 @@ impl Manager {
                 Manager(core).stderr(id, line);
             }
         });
-        let process = Peer::launch(
-            self.id(),
-            &specification.command,
-            &specification.directory,
-            specification.peer.clone(),
-            Arc::new(self.clone()),
-            log,
-        )
-        .await?;
+        let process = match &specification.command {
+            GroupProgram::Process(command) => {
+                Peer::launch(
+                    self.id(),
+                    command,
+                    &specification.directory,
+                    specification.peer.clone(),
+                    Arc::new(self.clone()),
+                    log,
+                )
+                .await?
+            }
+            GroupProgram::Embedded(options) => {
+                let host = cordis_host::host::Host::embedded(
+                    options.clone(),
+                    tokio::runtime::Handle::current(),
+                )
+                .map_err(cordis_host::wire::to_wire)?;
+                host.attach(
+                    self.id(),
+                    specification.peer.rpc.clone(),
+                    Arc::new(self.clone()),
+                )?
+            }
+        };
         match self
             .prepare_connection(
                 &specification.name,
@@ -306,7 +326,11 @@ impl Manager {
     }
 
     /// 整组重启使用当前实例声明和新的宿主启动意图。
-    pub async fn replace_group(&self, specification: GroupSpec) -> Result<ReplaceReport> {
+    pub async fn replace_group(
+        &self,
+        specification: impl Into<GroupLaunch>,
+    ) -> Result<ReplaceReport> {
+        let specification = specification.into();
         self.transaction(move |manager| async move {
             manager.replace_process_group(specification).await
         })
@@ -315,12 +339,12 @@ impl Manager {
 
     pub(super) async fn replace_process_group(
         &self,
-        specification: GroupSpec,
+        specification: GroupLaunch,
     ) -> Result<ReplaceReport> {
         let group = specification.name.clone();
         Box::pin(self.change_running_group(
             &group,
-            Some(BatchReplacement::Process(specification)),
+            Some(BatchReplacement::Group(specification)),
             None,
         ))
         .await?;

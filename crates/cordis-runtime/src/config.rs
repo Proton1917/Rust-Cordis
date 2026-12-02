@@ -1,6 +1,7 @@
 //! DOC-11 §10、ADR-0033：解析部署配置并展开逻辑组，运行目标按实例身份增量调和。
 
 mod scopes;
+pub use cordis_types::NativeHost;
 
 use cordis_up::{Limits, WireError};
 use serde::{Deserialize, Serialize};
@@ -51,9 +52,23 @@ fn legacy_format() -> u32 {
     1
 }
 
+impl Configuration {
+    pub(crate) fn runtime_settings(&self) -> RuntimeSettings {
+        RuntimeSettings {
+            native_host: Some(NativeHost::for_deployment(
+                self.format_version,
+                self.runtime.native_host,
+            )),
+            ..self.runtime.clone()
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct RuntimeSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_host: Option<NativeHost>,
     pub plugin_dir: PathBuf,
     pub source_dirs: Vec<PathBuf>,
     pub state_dir: PathBuf,
@@ -67,6 +82,7 @@ pub struct RuntimeSettings {
     pub restart_backoff_ms: u64,
     pub retired_image_limit: usize,
     pub retired_image_basis: cordis_supervisor::manager::RetiredImageBasis,
+    #[serde(skip_serializing_if = "Unload::is_auto")]
     pub unload: Unload,
 }
 
@@ -74,13 +90,21 @@ pub struct RuntimeSettings {
 #[serde(rename_all = "kebab-case")]
 pub enum Unload {
     #[default]
+    Auto,
     Never,
     WhenUnleased,
+}
+
+impl Unload {
+    fn is_auto(&self) -> bool {
+        *self == Self::Auto
+    }
 }
 
 impl Default for RuntimeSettings {
     fn default() -> Self {
         Self {
+            native_host: None,
             plugin_dir: "plugins".into(),
             source_dirs: Vec::new(),
             state_dir: "state".into(),
@@ -93,7 +117,7 @@ impl Default for RuntimeSettings {
             restart_backoff_ms: 500,
             retired_image_limit: 20,
             retired_image_basis: cordis_supervisor::manager::RetiredImageBasis::Cumulative,
-            unload: Unload::Never,
+            unload: Unload::Auto,
         }
     }
 }
@@ -255,9 +279,9 @@ impl From<&InstanceSettings> for OverlayEntry {
 /// CP-2、ADR-0033：来源配置在进入生命周期前完成名称、授权和组结构检查。
 pub fn parse(bytes: &[u8]) -> Result<Configuration> {
     let configuration: Configuration = toml::from_str(text(bytes)?).map_err(parameter)?;
-    if !matches!(configuration.format_version, 1 | 2) {
+    if !matches!(configuration.format_version, 1..=3) {
         return Err(parameter(format!(
-            "部署格式 {} 超出支持的版本 1、2",
+            "部署格式 {} 超出支持的版本 1 至 3",
             configuration.format_version
         )));
     }

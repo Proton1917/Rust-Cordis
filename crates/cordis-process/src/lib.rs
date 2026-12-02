@@ -71,6 +71,44 @@ impl Deref for Peer {
 }
 
 impl Peer {
+    /// 内嵌插件组沿用双向连接和有序停机，字节在同一进程的两个端点间传递。
+    pub fn in_process(
+        id: u64,
+        options: ConnectionOptions,
+        core: Arc<dyn Handler>,
+        host: Arc<dyn Handler>,
+        cleanup: impl Future<Output = Result<()>> + Send + 'static,
+    ) -> Result<Self> {
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (reader, writer) = tokio::io::split(server);
+        let server = Connection::attach(0, reader, writer, options.clone(), host)?;
+        let (reader, writer) = tokio::io::split(client);
+        let connection = Connection::attach(id, reader, writer, options, core)?;
+        let (exited, exit_status) = watch::channel(None);
+        let (stop, mut stopping) = watch::channel(false);
+        let process = Arc::new(Process {
+            pid: std::process::id(),
+            exited: exit_status,
+            stop,
+            shutting_down: Arc::new(AtomicBool::new(false)),
+        });
+        let client = connection.clone();
+        tokio::spawn(async move {
+            let reason = tokio::select! {
+                reason = client.closed() => reason,
+                reason = server.closed() => reason,
+                _ = stopping.changed() => "内嵌插件组停止".into(),
+            };
+            client.terminate(&reason);
+            server.terminate(&reason);
+            exited.send_replace(Some(cleanup.await.map(|()| reason)));
+        });
+        Ok(Self {
+            connection,
+            process,
+        })
+    }
+
     /// CP-7、ADR-0027：生命周期任务保有Child，先处理进程组，随后唯一回收PID。
     pub async fn launch(
         id: u64,

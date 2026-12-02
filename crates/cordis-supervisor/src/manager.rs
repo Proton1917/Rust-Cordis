@@ -20,8 +20,9 @@ pub use cordis_routing::{Arguments, CallContext, LocalReply, LocalService};
 pub use instance::{InstanceGeneration, InstanceLifecycle};
 pub use lifecycle::FrozenSnapshot;
 pub use model::{
-    Failure, GroupSnapshot, GroupSpec, InstanceSnapshot, InstanceSpec, LogOrigin, LogRecord,
-    LogSink, ManagerOptions, ReplaceReport, RestartPolicy, RetiredImageBasis, Snapshot,
+    Failure, GroupLaunch, GroupProgram, GroupSnapshot, GroupSpec, InstanceSnapshot, InstanceSpec,
+    LogOrigin, LogRecord, LogSink, ManagerOptions, ReplaceReport, RestartPolicy, RetiredImageBasis,
+    Snapshot,
 };
 
 use crate::Peer;
@@ -114,12 +115,12 @@ pub(super) struct Group {
 /// ADR-0053：重启命令与其缓存来源共享所有权，克隆计划延续文件租约。
 #[derive(Clone)]
 pub(super) struct LaunchPlan {
-    specification: GroupSpec,
+    specification: GroupLaunch,
     _pins: Arc<Vec<cordis_process::cache::CachePin>>,
 }
 
 impl std::ops::Deref for LaunchPlan {
-    type Target = GroupSpec;
+    type Target = GroupLaunch;
     fn deref(&self) -> &Self::Target {
         &self.specification
     }
@@ -187,7 +188,6 @@ pub(super) struct Core {
     context: Context,
     fiber: Fiber,
     options: ManagerOptions,
-    next: AtomicU64,
     catalog: Mutex<Catalog>,
     contexts: Mutex<HashMap<u64, Weak<ViewRecord>>>,
     realms: Mutex<HashMap<views::RealmKey, Weak<RealmLease>>>,
@@ -254,7 +254,6 @@ impl Manager {
                 options.max_retained_metadata_bytes,
             ),
             options,
-            next: AtomicU64::new(1),
             catalog: Mutex::new(Catalog::default()),
             contexts: Mutex::new(HashMap::new()),
             realms: Mutex::new(HashMap::new()),
@@ -405,7 +404,8 @@ impl Manager {
             .map_err(|_| error(4, "核心管理操作任务已结束"))?
     }
     pub(super) fn id(&self) -> u64 {
-        self.0.next.fetch_add(1, Ordering::Relaxed)
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.fetch_add(1, Ordering::Relaxed)
     }
 
     /// DOC-16 §5、§11：转发通道和真实进程共用核心的连接世代分配器。

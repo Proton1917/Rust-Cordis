@@ -3,6 +3,8 @@
 use crate::{host::Host, lease};
 use cordis_abi::*;
 use std::sync::OnceLock;
+mod handles;
+pub(crate) use handles::{Binding, Kind, import_object, resolve};
 
 static BACKEND: OnceLock<Host> = OnceLock::new();
 
@@ -10,10 +12,6 @@ pub fn install(host: Host) -> Result<()> {
     BACKEND
         .set(host)
         .map_err(|_| Error::new(4, "原生宿主已初始化"))
-}
-
-fn host() -> &'static Host {
-    BACKEND.get().expect("原生宿主在装载插件前初始化")
 }
 
 pub fn environment() -> Environment {
@@ -38,50 +36,73 @@ macro_rules! host_call {
     };
 }
 
-host_call!(log(ctx: u64, level: u32, message: AbiStr), { host().log(ctx, level, message.as_str()?) });
-host_call!(now(ctx: u64) -> u64, { host().now(ctx) });
-host_call!(sleep(ctx: u64, nanos: u64) -> AbiFuture, { host().sleep(ctx, nanos).map(RemoteFuture::into_raw) });
+host_call!(log(ctx: u64, level: u32, message: AbiStr), {
+    if ctx == 0 && BACKEND.get().is_none() {
+        eprintln!("{}", message.as_str()?);
+        return Ok(());
+    }
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.log(ctx, level, message.as_str()?)
+});
+host_call!(now(ctx: u64) -> u64, { let (host, ctx) = resolve(ctx, Kind::Context)?; host.now(ctx) });
+host_call!(sleep(ctx: u64, nanos: u64) -> AbiFuture, { let (host, ctx) = resolve(ctx, Kind::Context)?; host.sleep(ctx, nanos).map(RemoteFuture::into_raw) });
 host_call!(spawn(ctx: u64, task: AbiFuture), {
     let task = RemoteFuture::from_raw(task, environment());
-    host().spawn(ctx, task)
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.spawn(ctx, task)
 });
 host_call!(effect(ctx: u64, label: AbiStr, body: AbiObject) -> u64, {
     let body = Object::from_raw(body, environment());
-    host().effect(ctx, label.as_str()?, body, false)
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.bind_effect(ctx, label.as_str()?, body, false)
 });
 host_call!(effect_async(ctx: u64, label: AbiStr, body: AbiObject) -> u64, {
     let body = Object::from_raw(body, environment());
-    host().effect(ctx, label.as_str()?, body, true)
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.bind_effect(ctx, label.as_str()?, body, true)
 });
 host_call!(defer(scope: u64, cleanup: AbiObject), {
     let cleanup = Object::from_raw(cleanup, environment());
-    host().defer(scope, cleanup, false)
+    let (host, scope) = resolve(scope, Kind::Scope)?;
+    host.defer(scope, cleanup, false)
 });
 host_call!(defer_async(scope: u64, cleanup: AbiObject), {
     let cleanup = Object::from_raw(cleanup, environment());
-    host().defer(scope, cleanup, true)
+    let (host, scope) = resolve(scope, Kind::Scope)?;
+    host.defer(scope, cleanup, true)
 });
-host_call!(is_current(ctx: u64) -> u8, { host().is_current(ctx).map(u8::from) });
+host_call!(is_current(ctx: u64) -> u8, { let (host, ctx) = resolve(ctx, Kind::Context)?; host.is_current(ctx).map(u8::from) });
 host_call!(provide(ctx: u64, interface: AbiStr, value: AbiObject, scoped: u8), {
     let value = Object::from_raw(value, environment());
     let scoped = match scoped { 0 => false, 1 => true, _ => return Err(Error::new(2, "scoped标志需要为0或1")) };
-    host().provide(ctx, interface.as_str()?, value, scoped)
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.provide(ctx, interface.as_str()?, value, scoped)
 });
-host_call!(get(ctx: u64, interface: AbiStr) -> AbiObject, { host().get(ctx, interface.as_str()?).map(Object::into_raw) });
+host_call!(get(ctx: u64, interface: AbiStr) -> AbiObject, {
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.get(ctx, interface.as_str()?).map(Object::into_raw)
+});
 host_call!(on(ctx: u64, event: AbiStr, listener: AbiObject), {
     let listener = Object::from_raw(listener, environment());
-    host().on(ctx, event.as_str()?, listener)
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.on(ctx, event.as_str()?, listener)
 });
-host_call!(emit(ctx: u64, event: AbiStr, payload: AbiBytes), { host().emit(ctx, event.as_str()?, payload.as_slice(), false) });
+host_call!(emit(ctx: u64, event: AbiStr, payload: AbiBytes), {
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.emit(ctx, event.as_str()?, payload.as_slice(), false)
+});
 host_call!(emit_async(ctx: u64, event: AbiStr, payload: AbiBytes) -> AbiFuture, {
-    host().emit_async(ctx, event.as_str()?, payload.as_slice()).map(RemoteFuture::into_raw)
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.emit_async(ctx, event.as_str()?, payload.as_slice()).map(RemoteFuture::into_raw)
 });
 host_call!(export_state(ctx: u64, schema: AbiStr, version: u32, exporter: AbiObject), {
     let exporter = Object::from_raw(exporter, environment());
-    host().export_state(ctx, schema.as_str()?, version, exporter)
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.export_state(ctx, schema.as_str()?, version, exporter)
 });
 host_call!(inherited_state(ctx: u64) -> AbiOption<AbiState>, {
-    match host().inherited_state(ctx)? {
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    match host.inherited_state(ctx)? {
         None => Ok(AbiOption::none()),
         Some(state) => {
             let schema = Buf::new(state.schema.into_bytes(), environment())?;
@@ -90,32 +111,39 @@ host_call!(inherited_state(ctx: u64) -> AbiOption<AbiState>, {
         }
     }
 });
-host_call!(config(ctx: u64) -> AbiBuf, { Buf::new(host().config(ctx)?, environment()).map(Buf::into_raw) });
+host_call!(config(ctx: u64) -> AbiBuf, { let (host, ctx) = resolve(ctx, Kind::Context)?; Buf::new(host.config(ctx)?, environment()).map(Buf::into_raw) });
 host_call!(spawn_thread(ctx: u64, name: AbiStr, body: AbiObject), {
     let body = Object::from_raw(body, environment());
-    host().spawn_thread(ctx, name.as_str()?, body)
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.spawn_thread(ctx, name.as_str()?, body)
 });
 host_call!(lease_acquire(library: u64), { lease::acquire(library) });
 host_call!(lease_release(library: u64), { lease::release(library) });
-host_call!(effect_settled(effect: u64) -> AbiFuture, { host().effect_wait(effect, false).map(RemoteFuture::into_raw) });
-host_call!(effect_dispose(effect: u64) -> AbiFuture, { host().effect_wait(effect, true).map(RemoteFuture::into_raw) });
+host_call!(effect_settled(effect: u64) -> AbiFuture, { let (host, effect) = resolve(effect, Kind::Effect)?; host.effect_wait(effect, false).map(RemoteFuture::into_raw) });
+host_call!(effect_dispose(effect: u64) -> AbiFuture, { let (host, effect) = resolve(effect, Kind::Effect)?; host.effect_wait(effect, true).map(RemoteFuture::into_raw) });
 host_call!(object_export(object: AbiObject) -> u64, {
     let object = Object::from_raw(object, environment());
-    Ok(host().objects().insert(object))
+    handles::export_object(object)
 });
-host_call!(object_import(object: u64) -> AbiObject, { host().objects().import(object).map(Object::into_raw) });
-host_call!(object_release(object: u64), { host().objects().release(object) });
-host_call!(effect_release(effect: u64), { host().effect_release(effect) });
+host_call!(object_import(object: u64) -> AbiObject, { import_object(object).map(Object::into_raw) });
+host_call!(object_release(object: u64), { handles::release_object(object) });
+host_call!(effect_release(effect: u64), {
+    let (host, wire) = resolve(effect, Kind::Effect)?;
+    host.0.abi_effects.lock().remove(&effect);
+    host.effect_release(wire)
+});
 host_call!(context_derive(ctx: u64, options: AbiBytes) -> AbiContext, {
-    let derived = host().context_derive(ctx, options.as_slice())?;
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    let derived = host.context_derive(ctx, options.as_slice())?;
     Ok(AbiContext { context: derived.context, lease: derived.lease.into_raw() })
 });
 host_call!(plugin(ctx: u64, component: AbiStr, config: AbiBytes) -> AbiFuture, {
-    host().plugin(ctx, component.as_str()?, config.as_slice()).map(RemoteFuture::into_raw)
+    let (host, ctx) = resolve(ctx, Kind::Context)?;
+    host.plugin(ctx, component.as_str()?, config.as_slice()).map(RemoteFuture::into_raw)
 });
 
 host_call!(block_in_place(data: *mut std::ffi::c_void, callback: AbiBlockingCallback), {
-    host().block_in_place(|| environment().call_unit(|err| callback(data, err)))
+    tokio::task::block_in_place(|| environment().call_unit(|err| callback(data, err)))
 });
 
 static HOST: HostV1_1 = HostV1_1 {

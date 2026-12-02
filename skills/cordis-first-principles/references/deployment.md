@@ -41,11 +41,11 @@ cordis service install --name com.example.app \
 
 | 插件形态 | 进程 |
 |---|---|
-| Rust 原生插件 | 每组一个 `cordis-host`。省略 `group` 时，格式 1 按插件名分组，格式 2 默认使用 `native` 组。显式指定同一 `group` 的原生插件可共用宿主 |
+| Rust 原生插件 | 格式 3 默认将所有原生组放在应用进程内。格式 1 和 2 默认每组启动独立的 `cordis-host`。显式 `runtime.native_host` 可选 `embedded` 或 `process`。格式 1 按插件名分组，格式 2 和 3 缺省使用 `native` 组 |
 | Python、TypeScript 进程插件 | 每个插件包一个独立进程 |
 | 网页组件 | 运行在浏览器页面里，服务端不占进程 |
 
-分组的取舍：
+内嵌部署中各组共用应用 PID。组内服务可以直接调用，跨组调用仍由内核路由。退役库在租约归零后按卸载协议回收，映像数量阈值用于独立进程宿主。以下进程分组和容量数据针对 `native_host = "process"` 的部署。
 
 - **同组：** 同组原生插件之间直接调用，不经过核心，不受 `invoke_timeout_ms` 限制，也不经过 UP/1 编码，不受单次调用的容量上限（`max_frame` 16 MiB、`max_values` 262144 个值节点）约束；代价是共享故障域，一个插件进程级崩溃（段错误、`abort`、栈溢出），整组重启。
 - **分开：** 每组多一个进程，调用经核心转交。每次跨组调用的参数和返回值都要编码成 UP/1 消息，受上述容量上限约束；超限时返回 code 8，错误说明方法名、方向和超出的预算。
@@ -78,7 +78,7 @@ cordis service install --name com.example.app \
 | `lifecycle_timeout_ms`（30000） | 一次 apply、一次效应清理、一次状态导出、一次替换等待各自的上限 | apply 里不做长时间等待；清理中只关闭和等待自己的资源；导出器只复制内存状态，大块数据放数据目录，状态里只存引用 |
 | `checkpoint_ms`（60000，0 表示关闭） | 定期检查点间隔 | 核心崩溃时最多丢失这段时间内的内存状态；有序退出总会写最终状态 |
 | `restart_max`（5）、`restart_backoff_ms`（500） | 原生分组崩溃后的重启次数与首次退避，退避逐次翻倍 | 进程插件在自己的清单中用 `restart = { max = 5, backoff_ms = 500 }` |
-| `unload`（`never`） | 原生库退役策略：`never` 保留映像至宿主退出，`when-unleased` 在租约归零后尝试 `dlclose` | 默认 `never` 最稳妥，配合 `retired_image_limit` 回收内存 |
+| `unload`（`auto`） | 内嵌模式默认在租约归零后关闭支持主动卸载的库句柄；独立进程模式默认保留映像至宿主退出 | 显式 `when-unleased` 或 `never` 固定所选策略 |
 | `retired_image_limit`（20）、`retired_image_basis`（`retired`） | 触发原生宿主组平滑重启的退役库阈值与计量口径（`retired` 累计退役、`unclosed` 未关闭句柄、`mapped` 物理映射） | 高频热替换或小内存机器建议把阈值调低到 4–8，定期通过平滑重启释放旧库和内存水位 |
 | `require_verified`（false） | 只装载通过契约验证的库 | 生产环境建议开启，见[验证与部署](verification-deployment.md) |
 

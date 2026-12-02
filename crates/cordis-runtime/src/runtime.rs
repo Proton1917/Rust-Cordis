@@ -590,6 +590,90 @@ mod tests {
     use cordis_testkit::cleanup::TestGuard;
     use std::{fs, path::Path};
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn embedded_store_replacement_preserves_data_in_the_application_process() {
+        use cordis_testkit::e2e::{build, lib_name};
+        use cordis_up::Value;
+        let package = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let workspace = package.parent().unwrap().parent().unwrap();
+        let case = TestGuard::for_package(package, "embedded-replacement");
+        let memory = lib_name("kv_mem");
+        let file = lib_name("kv_file");
+        let bins = build(
+            workspace,
+            &case,
+            "providers",
+            &["kv-mem", "kv-file"],
+            &[&memory, &file],
+        );
+        let work = case.directory("application");
+        let resources = work.join("Store.app/Contents/Resources");
+        let plugins = resources.join("plugins");
+        fs::create_dir_all(&plugins).unwrap();
+        fs::copy(bins.join(&memory), plugins.join(&memory)).unwrap();
+        fs::copy(bins.join(&file), plugins.join(&file)).unwrap();
+        let state = work.join("state");
+        let path = resources.join("cordis.toml");
+        fs::write(
+            &path,
+            format!(
+                r#"format_version = 3
+[runtime]
+state_dir = {}
+confirm_ms = 0
+retired_image_limit = 0
+[pack]
+app = true
+[instance.store]
+plugin = "{memory}"
+component = "kv-store"
+config = {{ path = "store.cbor" }}
+"#,
+                toml::Value::String(state.to_string_lossy().into_owned())
+            ),
+        )
+        .unwrap();
+        let config = crate::deployment::load(&path).unwrap();
+        let root = Context::new(Arc::new(Executor::new()));
+        let (mut controller, _requests, _view) =
+            create_controller(&root, path, config, Store::create(state.clone()).unwrap())
+                .await
+                .unwrap();
+        controller.start(None).await.unwrap();
+        let manager = &controller.manager;
+        let before = manager.snapshot().groups.into_iter().next().unwrap();
+        assert_eq!(before.pid, Some(std::process::id()));
+        let key = Value::Text("conversation".into());
+        let content = Value::Bytes(b"keep this message".to_vec());
+        manager
+            .invoke_service("kv@1.0", "put", vec![key.clone(), content.clone()])
+            .await
+            .unwrap();
+        manager
+            .replace_library("native".into(), "kv".into(), plugins.join(file))
+            .await
+            .unwrap();
+        assert_eq!(
+            manager
+                .invoke_service("kv@1.0", "get", vec![key])
+                .await
+                .unwrap(),
+            content
+        );
+        manager
+            .invoke_service("kv@1.0", "flush", vec![])
+            .await
+            .unwrap();
+        assert!(state.join("data/kv/store.cbor").is_file());
+        let after = manager.snapshot().groups.into_iter().next().unwrap();
+        assert_eq!(
+            (after.pid, after.connection),
+            (before.pid, before.connection)
+        );
+        manager.shutdown().await.unwrap();
+        case.success();
+    }
+
     #[tokio::test]
     async fn status_writer_recovers_from_file_error() {
         let case = TestGuard::for_package(Path::new(env!("CARGO_MANIFEST_DIR")), "status-writer");

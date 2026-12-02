@@ -648,11 +648,12 @@ dependencies = [
 
 [[package]]
 name = "cordis-runtime"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "clap",
  "cordis",
  "cordis-artifact",
+ "cordis-host",
  "cordis-supervisor",
  "cordis-testkit",
  "cordis-types",
@@ -721,6 +722,7 @@ name = "cordis-supervisor"
 version = "0.1.8"
 dependencies = [
  "cordis",
+ "cordis-host",
  "cordis-process",
  "cordis-routing",
  "cordis-testkit",

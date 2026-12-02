@@ -141,7 +141,7 @@ impl Controller {
         Ok(Self {
             web,
             manager,
-            runtime: configuration.runtime.clone(),
+            runtime: configuration.runtime_settings(),
             configuration,
             path,
             project,
@@ -552,7 +552,7 @@ impl Controller {
         &self,
         name: &str,
         packages: &[Package],
-    ) -> Result<cordis_supervisor::manager::GroupSpec> {
+    ) -> Result<cordis_supervisor::manager::GroupLaunch> {
         catalog::plan(
             name,
             packages,

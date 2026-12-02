@@ -41,13 +41,17 @@ impl Host {
                 })
             })
             .transpose()?;
-        let record = Arc::new(ContextRecord::new(Arc::new(ContextData {
-            base: request.context,
-            retiring: AtomicBool::new(false),
-            _component: self.0.executor.own(component.clone()),
-            config: config.clone(),
-            inherited,
-        })));
+        let abi = abi::Binding::new(self, request.context, abi::Kind::Context)?;
+        let record = Arc::new(ContextRecord::new(
+            Arc::new(ContextData {
+                base: request.context,
+                retiring: AtomicBool::new(false),
+                _component: self.0.executor.own(component.clone()),
+                config: config.clone(),
+                inherited,
+            }),
+            abi,
+        ));
         {
             let mut contexts = self.0.contexts.lock();
             if contexts.contains_key(&request.context) {
@@ -102,6 +106,7 @@ impl Host {
         object: Arc<Owned<Object>>,
     ) -> Result<()> {
         let bytes = self.bridge()?.incoming(&payload, request.payload).await?;
+        let _scope = abi::Binding::new(self, request.scope, abi::Kind::Scope)?;
         let result = match object.header().kind {
             2 => object.call_sync(request.context, request.scope, bytes.as_slice()),
             3 => object

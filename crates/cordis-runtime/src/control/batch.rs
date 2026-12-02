@@ -395,7 +395,7 @@ impl Controller {
         }
         let candidates = self.batch_candidates(replacements).await?;
         let configuration = configuration.unwrap_or_else(|| self.configuration.clone());
-        if configuration.runtime != self.runtime {
+        if configuration.runtime_settings() != self.runtime {
             self.logs
                 .emit(1, "runtime", "runtime设置将在下次启动时生效");
         }
@@ -634,7 +634,7 @@ impl Controller {
                         .iter()
                         .any(|package| !old_references.contains(package.reference.as_str()))
             }) {
-                replacements.push(BatchReplacement::Process(self.group_plan(group, packages)?));
+                replacements.push(BatchReplacement::Group(self.group_plan(group, packages)?));
             }
         }
         Ok(replacements)

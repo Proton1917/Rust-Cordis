@@ -108,7 +108,7 @@ impl RunOptions {
                 Some(crate::contract::Plan {
                     suite,
                     subject,
-                    report,
+                    report: std::path::absolute(report).map_err(io_error)?,
                     timeout: std::time::Duration::from_millis(self.contract_timeout_ms),
                 })
             }
@@ -119,7 +119,7 @@ impl RunOptions {
                 ));
             }
         };
-        crate::run_with_contract(self.config, plan).await
+        run_application(self.config, plan).await
     }
 }
 
@@ -207,5 +207,12 @@ fn status_location(configuration: &Path) -> Result<(PathBuf, PathBuf)> {
 
 /// ADR-0036：Finder 启动沿可执行文件定位 Bundle 部署，命令行沿当前目录。
 pub async fn run_default() -> Result<()> {
-    crate::run(crate::deployment::default_configuration()?).await
+    run_application(crate::deployment::default_configuration()?, None).await
+}
+
+/// 应用入口固定部署工作目录，使插件的相对资源路径在 Finder 和命令行启动时一致。
+async fn run_application(config: PathBuf, plan: Option<crate::contract::Plan>) -> Result<()> {
+    let config = config.canonicalize().map_err(io_error)?;
+    env::set_current_dir(config.parent().expect("部署配置的父目录")).map_err(io_error)?;
+    crate::run_with_contract(config, plan).await
 }

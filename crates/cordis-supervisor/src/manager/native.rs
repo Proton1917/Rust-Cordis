@@ -183,7 +183,7 @@ impl Manager {
     /// ADR-0053：仅原生描述符进入缓存来源计划，普通进程沿原命令启动。
     pub(super) async fn launch_plan(
         &self,
-        mut specification: GroupSpec,
+        mut specification: GroupLaunch,
         candidate: &GroupGeneration,
     ) -> Result<LaunchPlan> {
         let mut sources = Vec::new();
@@ -199,15 +199,6 @@ impl Manager {
             });
         }
         let status = self.library_status(&candidate.connection).await?;
-        let mut command = Vec::new();
-        let mut arguments = specification.command.into_iter();
-        while let Some(argument) = arguments.next() {
-            if argument == "--library" {
-                arguments.next();
-            } else if !argument.starts_with("--library=") {
-                command.push(argument);
-            }
-        }
         for plugin in &candidate.descriptor.plugins {
             let id = plugin
                 .library
@@ -218,12 +209,23 @@ impl Manager {
                 .find(|library| library.id == id)
                 .ok_or_else(|| error(4, "宿主缺少活动库状态"))?;
             sources.push(library.path.clone());
-            command.extend([
-                "--library".into(),
-                library.path.to_string_lossy().into_owned(),
-            ]);
         }
-        specification.command = command;
+        match &mut specification.command {
+            GroupProgram::Embedded(options) => options.libraries.clone_from(&sources),
+            GroupProgram::Process(command) => {
+                let mut args = std::mem::take(command).into_iter();
+                while let Some(arg) = args.next() {
+                    if arg == "--library" {
+                        args.next();
+                    } else if !arg.starts_with("--library=") {
+                        command.push(arg);
+                    }
+                }
+                for path in &sources {
+                    command.extend(["--library".into(), path.to_string_lossy().into_owned()]);
+                }
+            }
+        }
         let pins = cordis_process::cache::pin_sources(sources, self.0.options.handshake_timeout)
             .await
             .map_err(|problem| {
@@ -335,6 +337,12 @@ impl Manager {
         retired_images: u64,
         retirement: Option<&payload::LibraryRetirement>,
     ) -> Result<Option<ReplaceReport>> {
+        if specification
+            .as_ref()
+            .is_some_and(|plan| matches!(plan.command, GroupProgram::Embedded(_)))
+        {
+            return Ok(None);
+        }
         let pressure = if self.0.options.retired_image_basis != RetiredImageBasis::MappedImages {
             self.0
                 .options
@@ -384,6 +392,9 @@ impl Manager {
             let Some(plan) = group.specification.lock().clone() else {
                 continue;
             };
+            if matches!(plan.command, GroupProgram::Embedded(_)) {
+                continue;
+            }
             let current = group.current.lock().clone();
             if !current.connection.is_alive()
                 || !current

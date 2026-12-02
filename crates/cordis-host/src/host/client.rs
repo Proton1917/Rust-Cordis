@@ -100,7 +100,10 @@ impl Host {
             } else {
                 contexts.insert(
                     result.context,
-                    Arc::new(ContextRecord::new(parent.data.clone())),
+                    Arc::new(ContextRecord::new(
+                        parent.data.clone(),
+                        abi::Binding::new(self, result.context, abi::Kind::Context)?,
+                    )),
                 );
             }
         }

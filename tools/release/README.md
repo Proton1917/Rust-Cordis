@@ -36,7 +36,7 @@ cordis.exe run
 
 ## 应用插件与安全边界
 
-格式 1 默认按原生插件名分组。格式 2 默认把省略 `group` 的原生插件放入同一宿主。开发工具生成格式 2 工程。管理接口 `cordis.manage@2.0` 为部署操作返回票据，按调用实例和票据 ID 用 `cordis status --caller <实例名> --ticket <票据 ID>` 查询。旧接口保留 `install`、`replace_batch` 和 `shutdown`。[管理操作与授权](https://github.com/Proton1917/Rust-Cordis/blob/{{version}}/docs/guide.md#提交管理操作与查询结果)
+发行包和新工程使用格式 3，原生插件默认在应用进程内运行。格式 1 和 2 默认每组启动独立宿主。格式 1 按原生插件名分组，格式 2 和 3 省略 `group` 时使用 `native` 组。管理接口 `cordis.manage@2.0` 为部署操作返回票据，按调用实例和票据 ID 用 `cordis status --caller <实例名> --ticket <票据 ID>` 查询。[管理操作与授权](https://github.com/Proton1917/Rust-Cordis/blob/{{version}}/docs/guide.md#提交管理操作与查询结果)
 
 Python 与 Node 插件通过 UP/1 连接核心，使用时部署相应的解释器和依赖。macOS 资产采用 ad-hoc 签名，全平台资产均已通过路径重映射与构建账户路径零命中校验。
 

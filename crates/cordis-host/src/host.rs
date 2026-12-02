@@ -54,6 +54,7 @@ struct ContextData {
 }
 
 struct ContextRecord {
+    _abi: abi::Binding,
     data: Arc<ContextData>,
     notifications: Mutex<HashMap<u64, NotificationTask>>,
     phase: watch::Sender<ClosePhase>,
@@ -67,8 +68,9 @@ enum ClosePhase {
 }
 
 impl ContextRecord {
-    fn new(data: Arc<ContextData>) -> Self {
+    fn new(data: Arc<ContextData>, abi: abi::Binding) -> Self {
         Self {
+            _abi: abi,
             data,
             notifications: Mutex::new(HashMap::new()),
             phase: watch::channel(ClosePhase::Open).0,
@@ -105,6 +107,7 @@ pub(crate) struct Inner {
     callback_admission: Arc<crate::callback::Admission>,
     initialized: AtomicBool,
     contexts: Mutex<HashMap<u64, Arc<ContextRecord>>>,
+    pub(crate) abi_effects: Mutex<HashMap<u64, abi::Binding>>,
     pub objects: Arc<Objects>,
     pub executor: NativeExecutor,
     pub runtime: tokio::runtime::Handle,
@@ -118,6 +121,27 @@ pub(crate) struct Inner {
 pub struct Host(pub(crate) Arc<Inner>);
 
 impl Host {
+    /// 在应用的 I/O 运行时接入监管器，插件代码仍在原生执行器上运行。
+    pub fn attach(
+        self,
+        id: u64,
+        options: cordis_up::rpc::ConnectionOptions,
+        core: Arc<dyn Handler>,
+    ) -> std::result::Result<cordis_process::Peer, WireError> {
+        let cleanup_timeout = self.0.options.request_timeout;
+        cordis_process::Peer::in_process(id, options, core, Arc::new(self.clone()), async move {
+            if self.stopped() {
+                return Ok(());
+            }
+            let executor = self.0.executor.clone();
+            let cleanup = executor.start(async move { self.shutdown().await }, false);
+            tokio::time::timeout(cleanup_timeout, cleanup)
+                .await
+                .map_err(|_| WireError::new(6, "内嵌宿主清理超过时限，执行器继续持有在用资源"))?
+                .map_err(to_wire)
+        })
+    }
+
     /// ADR-0051：调度线程交接属于原生宿主，借用回调在当前调用期间结束。
     pub fn block_in_place<T>(&self, body: impl FnOnce() -> T) -> T {
         self.0.executor.block_in_place(body)
@@ -125,11 +149,24 @@ impl Host {
 
     /// DOC-15 CP-1：初始化宿主数据和独立原生执行器，运行时构造错误直接返回。
     pub fn new(options: HostOptions, io: tokio::runtime::Handle) -> Result<Self> {
+        Self::with_retirement(options, io, lease::PROCESS.clone())
+    }
+
+    pub fn embedded(options: HostOptions, io: tokio::runtime::Handle) -> Result<Self> {
+        Self::with_retirement(options, io, Arc::default())
+    }
+
+    fn with_retirement(
+        options: HostOptions,
+        io: tokio::runtime::Handle,
+        retirement: Arc<lease::Retirement>,
+    ) -> Result<Self> {
         let callback_admission = crate::callback::Admission::new(
             options.max_active_callbacks,
             options.max_callback_bytes,
         )?;
-        let store = LibraryStore::new(options.library.clone(), &options.libraries)?;
+        let mut store = LibraryStore::new(options.library.clone(), &options.libraries)?;
+        store.retirement = retirement;
         let native = RuntimeOwner::new(options.native_workers)?;
         let executor = NativeExecutor::new(native.handle(), io.clone());
         Ok(Self(Arc::new(Inner {
@@ -146,6 +183,7 @@ impl Host {
             callback_admission,
             initialized: AtomicBool::new(false),
             contexts: Mutex::new(HashMap::new()),
+            abi_effects: Mutex::default(),
             objects: Arc::new(Objects::new(executor.clone())),
             executor,
             runtime: io,
@@ -206,6 +244,20 @@ impl Host {
             .get(&id)
             .cloned()
             .ok_or_else(|| Error::new(4, "上下文已释放"))
+    }
+
+    pub(crate) fn bind_effect(
+        &self,
+        ctx: u64,
+        label: &str,
+        body: Object,
+        asynchronous: bool,
+    ) -> Result<u64> {
+        let wire = self.effect(ctx, label, body, asynchronous)?;
+        let binding = abi::Binding::new(self, wire, abi::Kind::Effect)?;
+        let id = binding.id;
+        self.0.abi_effects.lock().insert(id, binding);
+        Ok(id)
     }
 
     fn component(
@@ -292,10 +344,11 @@ impl Host {
             })
             .collect::<Vec<_>>();
         libraries.sort_by_key(|library| library.id);
+        let retirement = self.0.store.retirement.status(true);
         payload::LibraryStatus {
             libraries,
-            retired_images: lease::retired_images(),
-            retirement: Some(lease::retirement_status(true)),
+            retired_images: retirement.retired_total,
+            retirement: Some(retirement),
         }
     }
 
@@ -345,12 +398,13 @@ impl Host {
             )
             .with_detail(problem.detail().to_vec())
         })?;
+        let retirement = self.0.store.retirement.status(false);
         Ok(payload::LibraryRetired {
             leases: lease.count() as u64,
             closed: lease.closed(),
             quiescence_ms: Some(started.elapsed().as_millis() as u64),
-            retired_images: lease::retired_images(),
-            retirement: Some(lease::retirement_status(false)),
+            retired_images: retirement.retired_total,
+            retirement: Some(retirement),
         })
     }
 

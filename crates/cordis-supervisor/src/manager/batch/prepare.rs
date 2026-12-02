@@ -123,6 +123,10 @@ impl Manager {
                     .await
             }
             BatchReplacement::Process(specification) => {
+                self.prepare_batch_process(specification.into(), prepared)
+                    .await
+            }
+            BatchReplacement::Group(specification) => {
                 self.prepare_batch_process(specification, prepared).await
             }
         }
@@ -180,7 +184,7 @@ impl Manager {
     /// SW-1–SW-3、CP-7：进程候选独立握手，新分组在提交阶段进入活动目录。
     async fn prepare_batch_process(
         &self,
-        specification: GroupSpec,
+        specification: GroupLaunch,
         prepared: &mut BTreeMap<String, PreparedGroup>,
     ) -> Result<()> {
         if prepared.contains_key(&specification.name) || specification.restart.max > 5 {

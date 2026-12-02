@@ -1,3 +1,5 @@
+format_version = 3
+
 [runtime]
 plugin_dir = ".cordis/plugins"
 source_dirs = ["plugins"]

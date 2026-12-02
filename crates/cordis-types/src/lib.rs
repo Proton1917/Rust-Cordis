@@ -14,6 +14,25 @@ pub use verification::{ContractAssertion, ContractReport, VerificationReceipt, V
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
+/// 原生宿主的位置由部署格式和显式设置共同决定。
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum NativeHost {
+    #[default]
+    Process,
+    Embedded,
+}
+
+impl NativeHost {
+    pub fn for_deployment(format: u32, declared: Option<Self>) -> Self {
+        declared.unwrap_or(if format >= 3 {
+            Self::Embedded
+        } else {
+            Self::Process
+        })
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LibraryInfo {
     pub id: u64,

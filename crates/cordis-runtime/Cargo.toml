@@ -1,6 +1,6 @@
 [package]
 name = "cordis-runtime"
-version = "0.1.11"
+version = "0.1.12"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
@@ -11,6 +11,7 @@ name = "cordis"
 path = "src/main.rs"
 
 [dependencies]
+cordis-host = { path = "../cordis-host" }
 cordis.workspace = true
 cordis-supervisor.workspace = true
 cordis-web-deployment.workspace = true

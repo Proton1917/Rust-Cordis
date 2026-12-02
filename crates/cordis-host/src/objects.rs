@@ -152,7 +152,7 @@ impl PendingExports {
         if let Some(exported) = self.mapping.get(&id) {
             return Ok(*exported);
         }
-        let exported = self.objects.export(id)?;
+        let exported = self.objects.insert(crate::abi::import_object(id)?);
         self.refs.push(exported);
         self.mapping.insert(id, exported);
         Ok(exported)

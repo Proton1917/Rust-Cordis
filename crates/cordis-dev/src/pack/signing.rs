@@ -24,7 +24,7 @@ pub async fn sign(
         return Ok(());
     }
     if let Some(identity) = &options.sign {
-        let entitlements = permissions(options, destination, binaries, runtimes, identity)?;
+        let entitlements = permissions(plan, options, binaries, runtimes, identity)?;
         for file in code {
             sign_file(
                 file,
@@ -44,16 +44,22 @@ pub async fn sign(
 
 /// ADR-0043：权限按实际解释器入口归属，Node保留JIT，ad-hoc解释器可装入同包扩展。
 fn permissions(
+    plan: &Plan,
     options: &Options,
-    destination: &Path,
     binaries: &Path,
     runtimes: &BTreeMap<String, PathBuf>,
     identity: &str,
 ) -> Result<BTreeMap<PathBuf, PathBuf>> {
     let mut selected = BTreeMap::new();
+    let staging = plan.project.join("target/pack");
     if options.allow_third_party {
-        let path = entitlement(destination, "host", &["disable-library-validation"])?;
-        selected.insert(binaries.join("cordis-host").canonicalize()?, path);
+        let path = entitlement(&staging, "host", &["disable-library-validation"])?;
+        let loader = if plan.embedded {
+            "cordis"
+        } else {
+            "cordis-host"
+        };
+        selected.insert(binaries.join(loader).canonicalize()?, path);
     }
     for (name, executable) in runtimes {
         let mut capabilities = Vec::new();
@@ -64,7 +70,7 @@ fn permissions(
             capabilities.push("disable-library-validation");
         }
         if !capabilities.is_empty() {
-            let path = entitlement(destination, name, &capabilities)?;
+            let path = entitlement(&staging, name, &capabilities)?;
             selected.insert(executable.canonicalize()?, path);
         }
     }
@@ -73,7 +79,7 @@ fn permissions(
 
 /// ADR-0036/0043：临时plist表达本次签名角色，成功签署后由调用方释放。
 fn entitlement(destination: &Path, role: &str, capabilities: &[&str]) -> Result<PathBuf> {
-    let path = destination.join(format!("{role}.entitlements.plist"));
+    let path = destination.join(format!("{role}-{}.entitlements.plist", std::process::id()));
     let values = capabilities
         .iter()
         .map(|name| {
@@ -134,6 +140,10 @@ async fn sign_file(
             "--entitlements".into(),
             entitlement.to_string_lossy().into_owned(),
         ]);
+    }
+    if path.is_dir() && hardened {
+        // 外层签名会重签应用入口；沿用前一阶段按实际宿主授予的权限。
+        command.push("--preserve-metadata=entitlements".into());
     }
     command.push(path.to_string_lossy().into_owned());
     tooling::command(command, project, Duration::from_secs(60)).await?;

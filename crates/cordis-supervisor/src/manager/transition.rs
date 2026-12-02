@@ -79,8 +79,10 @@ impl Manager {
             .flat_map(|plan| plan._pins.iter().map(|pin| pin.directory().to_owned()))
             .collect();
         // Windows 宿主在退出前无法删除自身仍映射的 DLL，宿主退出后由核心一并回收其缓存目录。
-        if let Some(plan) = &previous {
-            let mut args = plan.specification.command.iter();
+        if let Some(plan) = &previous
+            && let GroupProgram::Process(command) = &plan.command
+        {
+            let mut args = command.iter();
             while let Some(arg) = args.next() {
                 if arg == "--cache-dir"
                     && let Some(dir) = args.next()

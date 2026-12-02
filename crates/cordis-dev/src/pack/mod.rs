@@ -55,6 +55,7 @@ struct Plan {
     identifier: String,
     core: PathBuf,
     host: PathBuf,
+    embedded: bool,
     platform: platform::Platform,
     descriptions: BTreeMap<PathBuf, Arc<cordis_up::payload::Plugin>>,
     secret_paths: BTreeSet<PathBuf>,
@@ -106,10 +107,12 @@ pub async fn run(options: Options) -> Result<()> {
         &plan.core,
         binaries.join(plan.platform.executable("cordis")),
     )?;
-    fs::copy(
-        &plan.host,
-        binaries.join(plan.platform.executable("cordis-host")),
-    )?;
+    if !plan.embedded {
+        fs::copy(
+            &plan.host,
+            binaries.join(plan.platform.executable("cordis-host")),
+        )?;
+    }
     let runtimes = plugins::runtimes(&plan, &deployment)?;
     let native = plugins::assemble(
         &mut plan,
@@ -166,12 +169,12 @@ async fn plan(options: &Options) -> Result<Plan> {
                 ..Default::default()
             }
         }
-        2 => configuration
+        2 | 3 => configuration
             .remove("build")
             .map(Value::try_into)
             .transpose()?
             .unwrap_or_default(),
-        other => return Err(format!("部署格式 {other} 超出支持的版本 1、2").into()),
+        other => return Err(format!("部署格式 {other} 超出支持的版本 1 至 3").into()),
     };
     let settings = configuration
         .get("pack")
@@ -217,6 +220,14 @@ async fn plan(options: &Options) -> Result<Plan> {
         return Err("pack.identifier 使用英文字母、数字、点和短横线".into());
     }
     let core = tooling::executable("cordis", options.runtime_dir.as_deref())?;
+    let declared = configuration
+        .get("runtime")
+        .and_then(|v| v.get("native_host"))
+        .cloned()
+        .map(Value::try_into)
+        .transpose()?;
+    let embedded = cordis_types::NativeHost::for_deployment(format, declared)
+        == cordis_types::NativeHost::Embedded;
     let host = tooling::executable("cordis-host", options.runtime_dir.as_deref())?;
     platform.binary(&core)?;
     platform.binary(&host)?;
@@ -232,6 +243,7 @@ async fn plan(options: &Options) -> Result<Plan> {
         identifier,
         core,
         host,
+        embedded,
         platform,
         descriptions: BTreeMap::new(),
         secret_paths: BTreeSet::new(),

@@ -42,6 +42,8 @@ cordis pack --project . --target aarch64-apple-darwin --out dist
 
 ## Python 与 Node
 
+格式 3 的原生应用由包内的 `cordis` 装载动态库，开发机上的 `cordis-host` 负责打包期间的描述探测。选用独立进程宿主时，打包器将 `cordis-host` 一并交付。macOS 的 `--allow-third-party` 将装载第三方库的签名权限授予实际执行装载的程序。
+
 pack.runtimes 选择 python、node，pack.runtime_paths 指向各自完整运行时根目录。Unix 约定的解释器入口为 `bin/python3`、`bin/node`；Windows 兼容根目录或 `bin/` 下的 `python.exe`、`node.exe`；标准库、扩展模块、动态库和许可证随对应根目录保存。
 
 打包器把运行时复制到发布部署的 runtimes/python、runtimes/node，并把进程清单中 python、python3、node 的启动项改为指向包内解释器的相对路径。来源中的符号链接需要指向该来源根目录内部，复制后转换为包内相对链接。

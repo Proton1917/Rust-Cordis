@@ -2,14 +2,14 @@
 
 use crate::{
     cli,
-    config::{Result, RuntimeSettings, Unload, parameter},
+    config::{NativeHost, Result, RuntimeSettings, Unload, parameter},
     deployment::Locations,
     manifest::{self, Entry},
     storage::{self, io_error},
 };
 use cordis_supervisor::{
     PeerOptions,
-    manager::{GroupSpec, RestartPolicy},
+    manager::{GroupLaunch, GroupProgram, GroupSpec, RestartPolicy},
 };
 use cordis_up::payload;
 use serde::{Deserialize, Serialize};
@@ -43,7 +43,7 @@ impl Package {
     pub(crate) fn group(&self, declared: Option<&str>, format_version: u32) -> String {
         declared
             .unwrap_or_else(|| {
-                if format_version == 2 && matches!(self.entry, Entry::Native { .. }) {
+                if format_version >= 2 && matches!(self.entry, Entry::Native { .. }) {
                     "native"
                 } else {
                     &self.name
@@ -277,7 +277,10 @@ async fn native_description(
     options: &RuntimeSettings,
     locations: &Locations,
 ) -> Result<payload::Plugin> {
-    let host = cli::executable("cordis-host")?;
+    let host = match options.native_host.unwrap_or_default() {
+        NativeHost::Embedded => std::env::current_exe().map_err(io_error)?,
+        NativeHost::Process => cli::executable("cordis-host")?,
+    };
     let cache = (!options.require_verified)
         .then(|| locations.cache.join("discovery").join("descriptions.json"));
     let stamps = FileStamp::of(library).zip(FileStamp::of(&host));
@@ -293,7 +296,26 @@ async fn native_description(
     {
         return Ok(hit.descriptor.clone());
     }
-    let descriptor = probe_description(&host, library, directory, options, locations).await?;
+    let descriptor = match options.native_host.unwrap_or_default() {
+        NativeHost::Embedded => {
+            let library_options = embedded_options("discovery", options, locations, Vec::new());
+            let inspector = cordis_host::host::Host::embedded(
+                library_options,
+                tokio::runtime::Handle::current(),
+            )
+            .map_err(cordis_host::wire::to_wire)?;
+            tokio::time::timeout(
+                Duration::from_millis(options.lifecycle_timeout_ms),
+                inspector.describe_file(library.to_owned()),
+            )
+            .await
+            .map_err(|_| cordis_up::WireError::new(6, "插件描述探测超时"))?
+            .map_err(cordis_host::wire::to_wire)?
+        }
+        NativeHost::Process => {
+            probe_description(&host, library, directory, options, locations).await?
+        }
+    };
     if let (Some(path), Some((library_stamp, host_stamp))) = (cache, stamps) {
         known.retain(|name, _| Path::new(name).exists());
         known.insert(
@@ -352,13 +374,24 @@ pub fn plan(
     project: &Path,
     options: &RuntimeSettings,
     locations: &Locations,
-) -> Result<GroupSpec> {
+) -> Result<GroupLaunch> {
     let first = packages
         .first()
         .ok_or_else(|| parameter("分组需要至少一个插件"))?;
     let (command, directory, restart) = match &first.entry {
         Entry::Native { .. } => (
-            native_command(group, packages, options, locations)?,
+            match options.native_host.unwrap_or_default() {
+                NativeHost::Embedded => {
+                    let libraries = native_libraries(packages)?
+                        .into_iter()
+                        .map(Path::to_owned)
+                        .collect();
+                    GroupProgram::Embedded(embedded_options(group, options, locations, libraries))
+                }
+                NativeHost::Process => {
+                    GroupProgram::Process(native_command(group, packages, options, locations)?)
+                }
+            },
             project.to_owned(),
             RestartPolicy {
                 max: options.restart_max,
@@ -372,7 +405,7 @@ pub fn plan(
                 return Err(parameter("一个进程插件独占一个分组"));
             }
             (
-                command.clone(),
+                GroupProgram::Process(command.clone()),
                 first.directory.clone(),
                 RestartPolicy {
                     max: restart.max,
@@ -406,7 +439,7 @@ fn native_command(
         locations.cache.join(group).to_string_lossy().into_owned(),
         "--unload".into(),
         match options.unload {
-            Unload::Never => "never",
+            Unload::Auto | Unload::Never => "never",
             Unload::WhenUnleased => "when-unleased",
         }
         .into(),
@@ -416,13 +449,46 @@ fn native_command(
     if options.require_verified {
         locations.verification_arguments(&mut command);
     }
-    for package in packages {
-        let Entry::Native { library } = &package.entry else {
-            return Err(parameter("一个原生分组需要全部成员使用原生插口"));
-        };
+    for library in native_libraries(packages)? {
         command.extend(["--library".into(), library.to_string_lossy().into_owned()]);
     }
     Ok(command)
+}
+
+fn native_libraries(packages: &[Package]) -> Result<Vec<&Path>> {
+    packages
+        .iter()
+        .map(|package| match &package.entry {
+            Entry::Native { library } => Ok(library.as_path()),
+            _ => Err(parameter("一个原生分组需要全部成员使用原生插口")),
+        })
+        .collect()
+}
+
+fn embedded_options(
+    group: &str,
+    options: &RuntimeSettings,
+    locations: &Locations,
+    libraries: Vec<PathBuf>,
+) -> cordis_host::host::HostOptions {
+    use cordis_host::{LibraryOptions, host::HostOptions, lease::UnloadPolicy};
+    HostOptions {
+        libraries,
+        library: LibraryOptions {
+            directory: locations.cache.join(group),
+            verified_dirs: locations.verified.clone(),
+            require_verified: options.require_verified,
+            unload: match options.unload {
+                Unload::Never => UnloadPolicy::Never,
+                Unload::Auto | Unload::WhenUnleased => UnloadPolicy::WhenUnleased,
+            },
+            allow_panic_abort: false,
+        },
+        request_timeout: Duration::from_millis(options.invoke_timeout_ms),
+        native_workers: 2,
+        max_active_callbacks: 64,
+        max_callback_bytes: 64 * 1024 * 1024,
+    }
 }
 
 fn native(path: &Path) -> bool {

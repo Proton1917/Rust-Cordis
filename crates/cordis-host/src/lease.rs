@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     sync::{
-        Arc, OnceLock,
+        Arc, LazyLock, OnceLock,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     task::{Poll, Waker},
@@ -24,8 +24,16 @@ pub enum UnloadPolicy {
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
-static RETIRED: AtomicU64 = AtomicU64::new(0);
-static CLOSED: AtomicU64 = AtomicU64::new(0);
+#[derive(Default)]
+pub(crate) struct Retirement {
+    retired: AtomicU64,
+    closed: AtomicU64,
+    #[cfg(target_os = "linux")]
+    mappings: Mutex<HashMap<u64, RetiredMapping>>,
+    #[cfg(target_os = "linux")]
+    incomplete: AtomicBool,
+}
+pub(crate) static PROCESS: LazyLock<Arc<Retirement>> = LazyLock::new(Arc::default);
 static LIBRARIES: OnceLock<Mutex<HashMap<u64, Arc<Lease>>>> = OnceLock::new();
 static READY: Mutex<Vec<Arc<Lease>>> = Mutex::new(Vec::new());
 
@@ -41,6 +49,7 @@ struct Image {
 }
 
 pub struct Lease {
+    retirement: Arc<Retirement>,
     pub id: u64,
     retired: AtomicBool,
     count: AtomicUsize,
@@ -51,10 +60,16 @@ pub struct Lease {
 }
 
 impl Lease {
-    pub(crate) fn register(library: Library, policy: UnloadPolicy, copy: CacheCopy) -> Arc<Self> {
+    pub(crate) fn register(
+        library: Library,
+        policy: UnloadPolicy,
+        copy: CacheCopy,
+        retirement: Arc<Retirement>,
+    ) -> Arc<Self> {
         #[cfg(target_os = "linux")]
         let identity = MappingIdentity::read(copy.path());
         let lease = Arc::new(Self {
+            retirement,
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             retired: AtomicBool::new(false),
             count: AtomicUsize::new(1),
@@ -83,9 +98,9 @@ impl Lease {
     }
     pub fn retire(&self) {
         if !self.retired.swap(true, Ordering::AcqRel) {
-            RETIRED.fetch_add(1, Ordering::Relaxed);
+            self.retirement.retired.fetch_add(1, Ordering::Relaxed);
             #[cfg(target_os = "linux")]
-            record_mapping(self.id, self.identity);
+            record_mapping(&self.retirement, self.id, self.identity);
         }
     }
 
@@ -126,14 +141,14 @@ impl Lease {
                 libraries().lock().remove(&self.id);
                 drop(library);
                 #[cfg(target_os = "linux")]
-                if let Some(mapping) = retired_mappings().lock().get_mut(&self.id) {
+                if let Some(mapping) = self.retirement.mappings.lock().get_mut(&self.id) {
                     mapping.closed = true;
                 }
-                let _closed_total = CLOSED.fetch_add(1, Ordering::Relaxed) + 1;
+                let _closed_total = self.retirement.closed.fetch_add(1, Ordering::Relaxed) + 1;
                 #[cfg(target_os = "linux")]
                 periodic_mapping_cleanup(_closed_total, || {
                     let retained: Vec<_> = libraries().lock().values().cloned().collect();
-                    let _ = mapped_retired_images(&retained);
+                    let _ = mapped_retired_images(&self.retirement, &retained);
                 });
             }
             drop(copy);
@@ -212,28 +227,37 @@ pub fn release(id: u64) -> Result<()> {
 }
 
 pub fn retired_images() -> u64 {
-    RETIRED.load(Ordering::Relaxed)
+    PROCESS.retired.load(Ordering::Relaxed)
 }
 
 pub fn retirement_status(measure_mappings: bool) -> cordis_up::payload::LibraryRetirement {
-    let retained: Vec<_> = libraries().lock().values().cloned().collect();
-    let mut status = cordis_up::payload::LibraryRetirement {
-        retired_total: retired_images(),
-        closed_total: CLOSED.load(Ordering::Relaxed),
-        ..Default::default()
-    };
-    for lease in &retained {
-        if lease.retired() {
-            let image = lease.image.lock();
-            status.open_retired_handles += u64::from(image.library.is_some());
-            status.retired_cache_pins += u64::from(image.copy.is_some());
-            status.retired_leases += lease.count() as u64;
+    PROCESS.status(measure_mappings)
+}
+
+impl Retirement {
+    pub(crate) fn status(
+        self: &Arc<Self>,
+        measure_mappings: bool,
+    ) -> cordis_up::payload::LibraryRetirement {
+        let retained: Vec<_> = libraries().lock().values().cloned().collect();
+        let mut status = cordis_up::payload::LibraryRetirement {
+            retired_total: self.retired.load(Ordering::Relaxed),
+            closed_total: self.closed.load(Ordering::Relaxed),
+            ..Default::default()
+        };
+        for lease in &retained {
+            if Arc::ptr_eq(&lease.retirement, self) && lease.retired() {
+                let image = lease.image.lock();
+                status.open_retired_handles += u64::from(image.library.is_some());
+                status.retired_cache_pins += u64::from(image.copy.is_some());
+                status.retired_leases += lease.count() as u64;
+            }
         }
+        if measure_mappings {
+            status.mapped_retired_images = mapped_retired_images(self, &retained);
+        }
+        status
     }
-    if measure_mappings {
-        status.mapped_retired_images = mapped_retired_images(&retained);
-    }
-    status
 }
 
 #[cfg(target_os = "linux")]
@@ -264,20 +288,10 @@ struct RetiredMapping {
     closed: bool,
 }
 #[cfg(target_os = "linux")]
-static RETIRED_MAPPINGS: OnceLock<Mutex<HashMap<u64, RetiredMapping>>> = OnceLock::new();
-#[cfg(target_os = "linux")]
-static COMPLETE_MAPPINGS: AtomicBool = AtomicBool::new(true);
-
-#[cfg(target_os = "linux")]
-fn retired_mappings() -> &'static Mutex<HashMap<u64, RetiredMapping>> {
-    RETIRED_MAPPINGS.get_or_init(Mutex::default)
-}
-
-#[cfg(target_os = "linux")]
-fn record_mapping(id: u64, identity: Option<MappingIdentity>) {
+fn record_mapping(owner: &Retirement, id: u64, identity: Option<MappingIdentity>) {
     match identity {
         Some(identity) => {
-            retired_mappings().lock().insert(
+            owner.mappings.lock().insert(
                 id,
                 RetiredMapping {
                     identity,
@@ -286,7 +300,7 @@ fn record_mapping(id: u64, identity: Option<MappingIdentity>) {
             );
         }
         None => {
-            COMPLETE_MAPPINGS.store(false, Ordering::Release);
+            owner.incomplete.store(true, Ordering::Release);
         }
     }
 }
@@ -320,9 +334,9 @@ fn mapped_files() -> Option<std::collections::HashSet<MappingIdentity>> {
 }
 
 #[cfg(target_os = "linux")]
-fn mapped_retired_images(retained: &[Arc<Lease>]) -> Option<u64> {
-    let complete = COMPLETE_MAPPINGS.load(Ordering::Acquire);
-    if retired_mappings().lock().is_empty() {
+fn mapped_retired_images(owner: &Retirement, retained: &[Arc<Lease>]) -> Option<u64> {
+    let complete = !owner.incomplete.load(Ordering::Acquire);
+    if owner.mappings.lock().is_empty() {
         return complete.then_some(0);
     }
     let mapped = mapped_files()?;
@@ -331,7 +345,7 @@ fn mapped_retired_images(retained: &[Arc<Lease>]) -> Option<u64> {
         .filter(|lease| !lease.retired())
         .filter_map(|lease| lease.identity)
         .collect();
-    let mut retired = retired_mappings().lock();
+    let mut retired = owner.mappings.lock();
     observed_retired_images(&mut retired, &mapped, &active, complete)
 }
 
@@ -358,7 +372,7 @@ fn observed_retired_images(
 }
 
 #[cfg(not(target_os = "linux"))]
-fn mapped_retired_images(_: &[Arc<Lease>]) -> Option<u64> {
+fn mapped_retired_images(_: &Retirement, _: &[Arc<Lease>]) -> Option<u64> {
     None
 }
 

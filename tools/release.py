@@ -110,17 +110,8 @@ def build(evidence: Path, target: str, include_window: bool = True) -> tuple[Pat
 
 def render_release_config(target: str) -> str:
     http_lib = library_filename("cordis_http", target)
-    return (
-        "[runtime]\n"
-        'plugin_dir = ".cordis/plugins"\n'
-        'source_dirs = ["plugins"]\n'
-        "checkpoint_ms = 1000\n\n"
-        "[instance.http]\n"
-        f'plugin = "{http_lib}"\n'
-        'component = "http"\n'
-        "forwarder = true\n"
-        'config = { listen = "127.0.0.1:8080" }\n'
-    )
+    template = (ROOT / "tools/release/cordis.toml").read_text(encoding="utf-8")
+    return template.replace('"libcordis_http.dylib"', f'"{http_lib}"')
 
 
 def stage(artifacts: Path, package: Path, version: str, target: str, archive_name: str, include_window: bool = True) -> None:

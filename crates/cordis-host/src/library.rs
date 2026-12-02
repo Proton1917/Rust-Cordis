@@ -29,6 +29,7 @@ pub struct LibraryOptions {
 }
 
 pub struct LibraryStore {
+    pub(crate) retirement: Arc<crate::lease::Retirement>,
     options: LibraryOptions,
     cache: CacheDirectory,
     sources: parking_lot::Mutex<Vec<CachePin>>,
@@ -141,6 +142,7 @@ impl LibraryStore {
             eprintln!("库副本回收失败：{error}");
         }
         Ok(Self {
+            retirement: crate::lease::PROCESS.clone(),
             options,
             cache,
             sources: parking_lot::Mutex::new(sources),
@@ -234,7 +236,7 @@ impl LibraryStore {
         copy: CacheCopy,
         environment: Environment,
     ) -> Result<Arc<Descriptor>> {
-        // SAFETY: DOC-15 Q0，原生库只在独立宿主进程装载，副本路径属于本次准备操作。
+        // SAFETY: 宿主加载本次持有的独立库副本，后续插件调用持有该映像的租约。
         let library = unsafe { Library::new(copy.path()) };
         let library = library.map_err(|error| Error::new(2, error.to_string()))?;
         // SAFETY: DOC-12 §3，ABI版本符号为只读u32，library覆盖读取期间。
@@ -263,7 +265,7 @@ impl LibraryStore {
             }
             Err(_) => UnloadPolicy::Never,
         };
-        let lease = Lease::register(library, effective_unload, copy);
+        let lease = Lease::register(library, effective_unload, copy, self.retirement.clone());
         match Self::descriptor(entry, lease.clone(), environment) {
             Ok(descriptor) => Ok(descriptor),
             Err(error) => {

@@ -217,8 +217,8 @@ fn write_new(path: &Path, content: &str) -> Result<()> {
     Ok(())
 }
 
-const CONFIGURATION: &str = r#"format_version = 2
-requires_core = ">=0.1.10,<0.2.0"
+const CONFIGURATION: &str = r#"format_version = 3
+requires_core = ">=0.1.12,<0.2.0"
 
 [build]
 workspace = "Cargo.toml"

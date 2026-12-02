@@ -160,6 +160,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cordis-abi"
+version = "0.1.5"
+dependencies = [
+ "ciborium",
+ "scoped-tls",
+ "serde",
+]
+
+[[package]]
 name = "cordis-direct-call-benchmark"
 version = "0.1.0"
 dependencies = [
@@ -173,6 +182,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "cordis-host"
+version = "0.1.5"
+dependencies = [
+ "clap",
+ "cordis-abi",
+ "cordis-process",
+ "cordis-types",
+ "cordis-up",
+ "futures-util",
+ "libloading",
+ "parking_lot",
+ "semver",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "cordis-process"
 version = "0.1.1"
 dependencies = [
@@ -180,6 +207,7 @@ dependencies = [
  "nix",
  "rustix",
  "tokio",
+ "windows-sys",
 ]
 
 [[package]]
@@ -198,6 +226,7 @@ name = "cordis-supervisor"
 version = "0.1.8"
 dependencies = [
  "cordis",
+ "cordis-host",
  "cordis-process",
  "cordis-routing",
  "cordis-types",
@@ -316,6 +345,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "libloading"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "754ca22de805bb5744484a5b151a9e1a8e837d5dc232c2d7d8c2e3492edc8b60"
+dependencies = [
+ "cfg-if",
+ "windows-link",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -432,6 +471,12 @@ dependencies = [
  "linux-raw-sys",
  "windows-sys",
 ]
+
+[[package]]
+name = "scoped-tls"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
 
 [[package]]
 name = "scopeguard"

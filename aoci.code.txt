@@ -85,18 +85,18 @@ build.rs[XV5T]: F:编译开发工具时收集 Python 和 TypeScript SDK 模块�
 idl.rs[XE5T]: F:从 WIT 文件生成 Rust、两种 Python 模式或两种 TypeScript 模式绑定 | R:code:crates/cordis-idl/src/lib.rs | A:idl gen,--lang,--feature,--output | S:-
 main.rs[EV6S]: F:提供 Cordis 开发命令入口，支持本机路径、Git 修订与 crates.io 源创建项目并转交打包验证 | R:code:crates/cordis-dev/src/scaffold.rs,code:crates/cordis-dev/src/pack/mod.rs | A:cordis-dev,--sdk-registry | S:环境变量 CORDIS_SDK_SOURCE=registry 与 --sdk-registry 均选择发布版本依赖
 receipts.rs[DQ6S]: F:管理验证会话、受检库副本（dylib/so/dll）、套件清单及印记的字节比较 | R:code:crates/cordis-dev/src/verify.rs,code:crates/cordis-dev/src/pack/plugins/verification.rs | A:session,read,suite,save,stamp_path,files_equal | S:目录锁覆盖验证序号分配；分块比较同一内容后才能复用印记
-scaffold.rs[XE6M]: F:按所选 SDK 来源生成格式 2 原生工程、Cargo 工作区与部署配置并登记实例 | R:code:crates/cordis-dev/src/scaffold/process.rs,code:crates/cordis-dev/src/pack/mod.rs | A:project,plugin,SdkSource | S:核心要求从 0.1.10 起，Registry 模式仅写版本，发布态通过实例配置覆盖观察路径
+scaffold.rs[XE6M]: F:按选定 SDK 来源建立 Cargo 工程并生成格式 3 的内嵌原生部署 | R:code:crates/cordis-dev/src/scaffold/process.rs,code:crates/cordis-dev/src/pack/mod.rs | A:project,plugin,SdkSource | S:新工程要求核心至少 0.1.12；发布配置撤去开发产物观察目录
 tooling.rs[XV5S]: F:解析跨平台开发程序位置与插件来源，受限执行子进程（支持注入环境变量）及原生描述查询 | R:code:crates/cordis-process/src/lib.rs | A:plugin_paths,executable,command,command_with_env,describe | S:Windows 无扩展名程序自动匹配 .exe；脚手架重名检查和打包沿主目录在前的声明顺序
 verify.rs[TQ6M]: F:固定待测库，匹配接口覆盖套件并运行真实验证部署 | R:code:crates/cordis-dev/src/receipts.rs,code:crates/cordis-dev/src/pack/plugins/verification.rs | A:verify,covered | S:描述与运行使用同一被测副本，独立验证和打包共用覆盖判定
 
 ===/<repository>/crates/cordis-dev/src/pack/===
 artifacts.rs[XV6M]: F:解析 Cargo 工作区与编译消息，经子进程环境变量直接构建并按 dylib/so/dll 选取发布产物 | R:code:crates/cordis-dev/src/pack/mod.rs,code:tools/build_paths.rs | A:Build,Artifacts,Artifact | S:同名可执行目标或动态库分配独立构建目录，通过 run_capture_with_env 传环境变量而不依赖外部 env 命令
 files.rs[OV5S]: F:复制并校验发布目录和跨平台符号链接，压缩、同步后以无覆盖原子方式发布归档 | R:code:crates/cordis-artifact/src/lib.rs,code:crates/cordis-dev/src/pack/mod.rs | A:copy_tree,archive | S:Unix 用 renameat_with NOREPLACE，Windows 用 NTFS hard_link 加删暂存名实现零 unsafe 无覆盖发布
-mod.rs[AV7L]: F:协调 Cargo、网页资源、原生验证、签名、平台服务安装脚本与应用归档装配 | R:code:crates/cordis-dev/src/pack/artifacts.rs,code:crates/cordis-dev/src/pack/plugins.rs,code:crates/cordis-dev/src/pack/signing.rs | A:pack | S:Unix 生成 service/install.sh，Windows 生成 service/install.cmd；可执行名随目标平台附加 .exe
+mod.rs[AV7L]: F:按部署格式构建插件、资源和可执行程序，装配验证、签名及归档 | R:code:crates/cordis-dev/src/pack/artifacts.rs,code:crates/cordis-dev/src/pack/plugins.rs,code:crates/cordis-dev/src/pack/signing.rs,code:crates/cordis-types/src/lib.rs | A:pack | S:内嵌部署仍在开发机使用 cordis-host 探测，交付应用只复制 cordis；显式进程宿主另行复制对应程序
 platform.rs[OV6S]: F:解析 macOS/Linux/Windows 目标平台，校对 Mach-O/ELF/PE 架构并生成库名与可执行名 | R:code:crates/cordis-dev/src/pack/signing.rs | A:Platform,code_files | S:支持 aarch64-apple-darwin、x86_64-unknown-linux-gnu、x86_64-pc-windows-msvc；macOS 签名代码按路径深度逆序
 plugins.rs[AV7L]: F:装配原生库、脚本或网页来源与配套解释器，按共享规则验证源清单并写出已解析的发布清单 | R:code:crates/cordis-artifact/src/manifest_policy.rs,code:crates/cordis-dev/src/pack/artifacts.rs,code:crates/cordis-dev/src/pack/plugins/verification.rs | A:prepare,assemble,runtimes | S:原生发布清单填写实际身份并去除来源范围，进程发布清单填写协议号；Windows 解释器支持根目录与 bin 布局
 privacy.rs[OS5S]: F:检查发布树中 Mach-O/ELF/PE 二进制与清单是否残留构建账户路径 | R:code:crates/cordis-dev/src/pack/mod.rs | A:check | S:Windows 读取 USERPROFILE 与 USERNAME，短用户名（<4字符）按路径分隔段匹配避免误报目标三元组
-signing.rs[OS6S]: F:按本机宿主和解释器角色签署发布代码与 macOS 外层应用包 | R:code:crates/cordis-dev/src/pack/platform.rs,code:crates/cordis-dev/src/pack/plugins/verification.rs | A:sign,finish | S:先签代码，再运行契约；资源写入后签外层包
+signing.rs[OS6S]: F:按实际原生库加载程序、脚本解释器及外层应用包的角色签署 macOS 代码 | R:code:crates/cordis-dev/src/pack/mod.rs,code:crates/cordis-dev/src/pack/platform.rs | A:sign,finish | S:签名权限文件放在工程构建目录。内嵌应用允许第三方库时，权限授给 cordis 并在外层加固签名时保留
 
 ===/<repository>/crates/cordis-dev/src/pack/plugins/===
 verification.rs[OQ6M]: F:在发布副本上匹配实际覆盖接口的契约套件并保留验证印记 | R:code:crates/cordis-dev/src/receipts.rs,code:crates/cordis-dev/src/verify.rs | A:run | S:存在待验证库时才探测套件；已签署的实际字节决定是否复用已有验证
@@ -128,16 +128,16 @@ style.css[LU2T]: F:定义网页计数示例的面板、按钮及窄屏、暗色�
 Cargo.toml[FV4T]: F:声明原生宿主 0.1.5 的动态装载、ABI 与传输依赖及分配计量示例 | R:code:crates/cordis-host/src/lib.rs,code:benchmarks/deployment/apply_decode_allocations.rs | A:cordis-host,apply-decode-allocations | S:-
 
 ===/<repository>/crates/cordis-host/src/===
-abi.rs[IE7S]: F:安装原生宿主后端并将分版本 C 函数表转接到 Host | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-abi/src/host.rs | A:install,environment | S:进程内宿主后端登记在 OnceLock，边界统一转换拥有错误
+abi.rs[IE7S]: F:将 ABI v1 函数表中的上下文、效应和对象操作分派到其所属宿主 | R:code:crates/cordis-host/src/abi/handles.rs,code:crates/cordis-host/src/host.rs | A:install,environment | S:独立宿主沿用单个固定后端；内嵌宿主按句柄类型查找所有者，库租约继续使用进程级库编号
 forward.rs[IN6M]: F:解析宿主转发服务操作并把逻辑通道帧投递到接收器 | R:code:crates/cordis-channels/src/lib.rs,code:crates/cordis-host/src/wire.rs | A:object,Forwarders | S:从分配编号到打开应答期间串行，帧与关闭可以独立推进
-host.rs[RE8L]: F:管理原生宿主状态、动态库准备与退役、上下文关闭和宿主停机 | R:code:crates/cordis-host/src/host/client.rs,code:crates/cordis-host/src/host/protocol.rs,code:crates/cordis-host/src/lease.rs | A:Host,HostOptions | S:退役应答与完整库采样分别读取轻量和物理计量；关闭上下文按 ClosePhase 状态机排空通知并共享结果
+host.rs[RE8L]: F:构建独立或内嵌原生宿主，管理库装载退役、上下文清理和停机 | R:code:crates/cordis-host/src/host/protocol.rs,code:crates/cordis-host/src/lease.rs,code:crates/cordis-process/src/lib.rs | A:Host,HostOptions,Host::embedded,Host::attach | S:每个内嵌宿主独立计量退役；连接提前结束仍在原生执行器收束资源，超时返回错误而在用任务继续持有资源
 jobs.rs[RW6S]: F:把原生异步任务和系统线程登记成核心效应，并等待退出 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-host/src/native.rs | A:Host::spawn,Host::spawn_thread | S:-
-lease.rs[RE7L]: F:管理原生库租约、退役计数、句柄关闭及可选物理映像观察 | R:code:crates/cordis-host/src/host.rs,code:docs/adr/0058-native-retirement-metrics.md | A:Lease,UnloadPolicy,retirement_status | S:实际退役并归零才尝试回收；句柄关闭和解除映射各自计量，无退役记录时跳过 /proc/self/maps 扫描
+lease.rs[RE7L]: F:管理库映像租约，按宿主计量退役、关闭句柄与 Linux 映射 | R:code:crates/cordis-host/src/library.rs,code:crates/cordis-host/src/host.rs | A:Lease,UnloadPolicy,retirement_status | S:ABI 租约编号进程内唯一；实际退役且归零时才回收，关闭句柄与解除映射分别计量
 lib.rs[RE5T]: F:装配宿主的库加载、对象目录、回调准入及 ABI 运行模块 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-host/src/callback.rs | A:Host | S:-
-library.rs[RE8L]: F:装载与探测 dylib/so/dll 原生库，协商卸载策略并管理组件描述与库副本 | R:code:crates/cordis-host/src/lease.rs,code:crates/cordis-host/src/verification.rs | A:LibraryStore,NativeLibrary,NativeComponent | S:可选卸载协商在首次握手前进行，缺少入口则保留映像至宿主退出；描述符持有租约，验证准入比较装载字节
+library.rs[RE8L]: F:加载平台动态库副本，协商 ABI、卸载与验证策略并构造成员描述 | R:code:crates/cordis-host/src/lease.rs,code:crates/cordis-host/src/verification.rs | A:LibraryStore,NativeLibrary,NativeComponent | S:库的租约绑定到装载目录的退役计量；候选首次握手前协商卸载，旧库保留映像至进程退出
 main.rs[EE6S]: F:解析宿主命令和回调、队列及帧预算，在主线程驱动 UP/1 与单次描述探测 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-up/src/rpc.rs | A:cordis-host | S:Windows 探测模式使用 WhenUnleased 在退出前卸载 DLL 以便回收副本；插件轮询与析构由原生执行器承担
 native.rs[RP7S]: F:在独立原生执行器上调度调用、取消及受托对象析构 | R:code:crates/cordis-host/src/jobs.rs,code:crates/cordis-host/src/lease.rs | A:NativeExecutor,NativeTask,RuntimeOwner | S:协议读写使用独立运行环境；取消等待后同步代码的实际执行及析构仍持有对象
-objects.rs[RD7M]: F:配发宿主本地对象编号并管理响应发送前后的资源所有权 | R:code:crates/cordis-host/src/wire.rs,code:crates/cordis-host/src/native.rs | A:Objects,ObjectInfo | S:待发送拥有引用随成功响应提交，发送失败随守卫回收
+objects.rs[RD7M]: F:管理宿主连接的本地对象目录，将 ABI 对象引用转换为有发送所有权的出口 | R:code:crates/cordis-host/src/abi/handles.rs,code:crates/cordis-host/src/wire.rs | A:Objects,ObjectInfo,PendingExports | S:一次消息内复用相同引用的出口；发送提交后转交所有权，提交前失败随守卫回收
 verification.rs[OQ6S]: F:打开原生库前校对验证副本，握手后核对契约覆盖 | R:code:crates/cordis-host/src/library.rs,code:crates/cordis-types/src/verification.rs | A:before_open,preserve | S:已接受的缓存库携带验证印记，分组重启仍走准入检查
 wire.rs[IN7M]: F:桥接原生服务和远端对象，把调用参数及返回值转交给拥有型 DTO | R:code:crates/cordis-host/src/objects.rs,code:crates/cordis-up/src/payload.rs,code:crates/cordis-up/src/rpc.rs | A:Bridge | S:原载荷无资源标签时跳过值树扫描，多资源导入并发请求 object_info；ABI 缓冲持有导入对象，发送接纳时提交出口
 callback.rs[RP6S]: F:按数量和接收帧字节管理原生回调准入及归还 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-host/src/native.rs | A:Admission,Permit,Admitted | S:回调 Future 已析构才归还额度，覆盖首轮询前取消和同步执行中取消
@@ -162,7 +162,7 @@ Cargo.toml[FV3T]: F:声明子进程执行库的 Tokio、UP/1、分平台系统�
 
 ===/<repository>/crates/cordis-process/src/===
 cache.rs[PD7L]: F:预留唯一缓存副本（dylib/so/dll），通过跨进程文件租约保护重启来源并回收闲置文件 | R:code:crates/cordis-host/src/library.rs | A:CacheDirectory,CachePin,CacheCopy | S:读者用共享租约，回收需排他租约；Windows 将锁文件与 DLL 分离并以持锁句柄读 WinFileId，占用中 DLL 延迟回收
-lib.rs[RR8M]: F:统一持有插件连接和探测子进程（支持注入环境变量）的输出、停止与回收 | R:code:crates/cordis-up/src/rpc.rs,code:crates/cordis-dev/src/tooling.rs,code:crates/cordis-process/src/platform.rs | A:Peer,run_capture,run_capture_with_env | S:子进程的有界输出、退出状态和清理错误分别传给调用方；进程组所有权委托 platform 模块
+lib.rs[RR8M]: F:管理通过子进程管道或进程内双向流接入的插件连接，执行启动、停止和回收 | R:code:crates/cordis-up/src/rpc.rs,code:crates/cordis-process/src/platform.rs,code:crates/cordis-host/src/host.rs | A:Peer,Peer::in_process,run_capture,run_capture_with_env | S:内嵌端点报告应用 PID，两端断开后执行所属清理任务；外部子进程组由平台层持有和回收
 platform.rs[RR7M]: F:提供跨平台进程组所有权与回收原语：Unix 用进程组与 killpg/waitid，Windows 用挂起创建加 Job Object | R:code:crates/cordis-process/src/lib.rs | A:ChildGuard,spawn | S:Windows 以 CREATE_NEW_PROCESS_GROUP|CREATE_SUSPENDED 启动，绑定 KILL_ON_JOB_CLOSE Job 后再恢复主线程，消除孙进程逃逸窗口
 
 ===/<repository>/crates/cordis-routing/===
@@ -179,7 +179,7 @@ metadata.rs[MP6M]: F:对连接保留的描述、对象和诊断元数据实施�
 transfer.rs[MN7M]: F:路由本地或远程调用，在已有值树中按目标连接重写资源编号 | R:code:crates/cordis-routing/src/directory.rs,code:crates/cordis-routing/src/local.rs,code:crates/cordis-up/src/payload.rs | A:Router::transfer,Router::invoke_remote,Router::invoke_local | S:远程入站无资源标签时跳过值树遍历；存在标签时按序重写并复用同编号出口，部分失败由 Batch 回收
 
 ===/<repository>/crates/cordis-runtime/===
-Cargo.toml[FV5T]: F:声明运行时的程序入口、部署依赖、产物树与安装候选索引依赖 | R:code:crates/cordis-runtime/src/install/index.rs,code:crates/cordis-artifact/Cargo.toml | A:cordis | S:-
+Cargo.toml[FV5T]: F:声明核心 0.1.12 的 cordis 程序、原生宿主库、监管、部署与安装依赖 | R:code:crates/cordis-host/Cargo.toml,code:crates/cordis-supervisor/Cargo.toml,code:crates/cordis-runtime/src/install/index.rs | A:cordis | S:-
 
 ===/<repository>/crates/cordis-runtime/fuzz/===
 Cargo.toml[FQ3T]: F:登记部署配置、插件清单和状态块的独立模糊测试项目 | R:code:crates/cordis-runtime/fuzz/fuzz_targets/configuration.rs | A:- | S:-
@@ -191,19 +191,19 @@ state_block.rs[TD3T]: F:用模糊输入验证状态块解析入口 | R:code:crat
 
 ===/<repository>/crates/cordis-runtime/src/===
 builtins.rs[AW7S]: F:提供管理授权、直接票据查询、兼容运行快照、日志和数据目录服务 | R:code:crates/cordis-runtime/src/control/outcomes.rs,code:crates/cordis-runtime/src/request.rs,code:crates/cordis-runtime/src/status.rs | A:Management,RuntimeInfo,DataDirectory | S:只有本调用实例可查询其票据，联合重读另查 reload 授权；运行快照 1.x 翻译新终态
-catalog.rs[AE7L]: F:发现插件来源、探测并缓存原生描述符、解析实际身份及分组，按来源名或逻辑名报告发现失败 | R:code:crates/cordis-runtime/src/manifest.rs,code:crates/cordis-runtime/src/control.rs,code:crates/cordis-runtime/src/deployment.rs | A:Catalog,Package,inspect,plan | S:描述符按库文件与 cordis-host 的大小、修改时间、inode 缓存于 cache/discovery/descriptions.json，两者未变则跳过探测子进程；require_verified 时始终探测。精确来源的拒绝原因优先于其他逻辑别名；格式 2 原生插件缺省共享 native 分组
-cli.rs[EG6M]: F:分派运行、服务与开发命令，按启动位置查询在线状态、票据和离线来源 | R:code:crates/cordis-runtime/src/deployment.rs,code:crates/cordis-runtime/src/storage.rs | A:status,--offline,--ticket,--caller | S:票据以调用实例和请求编号定位，活动快照匹配持锁核心 PID；Windows 查找可执行程序自动补 .exe
-config.rs[FC8L]: F:解析部署、管理覆盖和退役策略，按实例名展开有效作用域与授权 | R:code:crates/cordis-runtime/src/config/scopes.rs,code:crates/cordis-runtime/src/control/batch.rs | A:Configuration,RuntimeSettings,Overlay | S:点查与全量展开共用祖先规则；管理覆盖继承基础授权，旧覆盖保留程序回退引用
+catalog.rs[AE7L]: F:发现插件，读取并缓存实际描述，解析分组并生成进程命令或内嵌宿主选项 | R:code:crates/cordis-runtime/src/manifest.rs,code:crates/cordis-host/src/host.rs,code:crates/cordis-supervisor/src/manager/model.rs | A:Catalog,Package,inspect,plan | S:缓存绑定库和实际加载程序的文件身份；验证准入开启时重新探测。内嵌探测在应用进程进行，进程插件独占其分组
+cli.rs[EG6M]: F:分派运行和开发命令，定位应用配置、离线状态和管理票据 | R:code:crates/cordis-runtime/src/deployment.rs,code:crates/cordis-runtime/src/runtime.rs | A:run_default,RunOptions::run,status | S:应用入口固定配置目录为工作目录；契约报告路径在改变工作目录前解析。Windows 查找程序补齐 .exe
+config.rs[FC8L]: F:解析三种部署格式及管理覆盖，展开配置范围、授权及有效原生宿主策略 | R:code:crates/cordis-types/src/lib.rs,code:crates/cordis-runtime/src/control/batch.rs,code:crates/cordis-runtime/src/config/scopes.rs | A:Configuration,RuntimeSettings,NativeHost,Unload,Overlay | S:原始配置保留是否显式选定位置；使用时按格式解析默认宿主。共有的实例有效视图用于全量或单项查询
 contract.rs[TQ7M]: F:在同一截止时间内执行套件、状态往返和断言，按实际生命周期所有者查询实例 | R:code:crates/cordis-runtime/src/control.rs,code:crates/cordis-runtime/src/control/contract.rs | A:Plan | S:阶段变化后重新取得实例；最终结果同时记录套件断言与清理结果
-control.rs[AW8L]: F:管理部署目录、实例所有权和授权，协调启动重载并发布目录及插件发现诊断 | R:code:crates/cordis-runtime/src/catalog.rs,code:crates/cordis-runtime/src/control/permissions.rs,code:crates/cordis-runtime/src/control/batch.rs | A:Controller,ControlServices | S:额外来源目录的错误单独记录，其他来源继续发现。授权转交给挂载效应，恢复待决时暂停结构写入
-deployment.rs[OV6M]: F:解析部署配置、应用包和可写路径，从启动输入定位状态目录（兼容 HOME 与 USERPROFILE） | R:code:crates/cordis-runtime/src/cli.rs,code:crates/cordis-runtime/src/config.rs | A:Locations,load_with_state_dir,load | S:候选配置无效时从同一输入独立解析定位字段，确保状态查询与启动采用同一目录
+control.rs[AW8L]: F:协调部署发现、实例所有权、启动与管理操作，并为分组提供实际宿主启动计划 | R:code:crates/cordis-runtime/src/catalog.rs,code:crates/cordis-runtime/src/control/batch.rs,code:crates/cordis-runtime/src/control/permissions.rs | A:Controller,ControlServices | S:已解析宿主设置随本次启动固定。可写安装缓存和应用包自带来源采用各自路径，变更授权随挂载效应回收
+deployment.rs[OV6M]: F:定位应用包配置、状态及插件资源目录，供启动、重载和状态查询共用 | R:code:crates/cordis-runtime/src/cli.rs,code:crates/cordis-runtime/src/config.rs | A:Locations,load_with_state_dir,load | S:应用配置可以选择包外相对状态目录，按真实绝对路径检查所在位置；配置候选错误时仍从相同输入定位状态
 executor.rs[RP4T]: F:用运行时 Tokio 句柄和单调时钟实现内核的执行接口 | R:code:crates/cordis/src/lib.rs | A:Executor,Spawn,Clock | S:-
 install.rs[PE6L]: F:选择、校验、复制及持久发布插件副本与验证凭据 | R:code:crates/cordis-runtime/src/install/index.rs,code:crates/cordis-artifact/src/lib.rs | A:install,equal | S:跨进程目录锁覆盖候选选择和序号分配；Windows 对目录跳过 sync 并以写权限刷盘文件，跨平台复制相对软链接
 lib.rs[RG4T]: F:公开独立核心的运行入口、配置、契约、清单和状态解析模块 | R:code:crates/cordis-runtime/src/runtime.rs | A:run,run_with_contract | S:-
 main.rs[EG5T]: F:以 8 MiB 主线程与 Tokio 工作线程栈分派运行、状态、版本、服务与开发命令并报告退出状态 | R:code:crates/cordis-runtime/src/cli.rs | A:cordis | S:显式 8 MiB 栈与堆装运行 Future 避免 Windows MSVC 1 MiB 主线程栈在 Debug 下溢出
 manifest.rs[FE6M]: F:解析 TOML 来源声明，在原生描述符就绪时解析可选身份和版本条件，并取得进程或网页清单 | R:code:crates/cordis-runtime/src/catalog.rs,code:crates/cordis-artifact/src/manifest_policy.rs | A:Manifest,Declaration,Entry,Web,parse,declaration | S:完整清单解析沿用必填身份接口，原生目录可先读取声明；进程与网页仍从清单取得名称及版本
 request.rs[MW7M]: F:解码管理方法，管理有界预约、应答写出后的提交及停机受理 | R:code:crates/cordis-runtime/src/control/outcomes.rs,code:crates/cordis-runtime/src/runtime.rs | A:Operation,Handle,Reserved | S:停机请求写出后与队列提交一起关闭受理；调用者结束等待后队列仍拥有已提交的工作
-runtime.rs[RW8L]: F:恢复持久部署、提交启动候选，协调跨平台信号、检查点与状态发布效应 | R:code:crates/cordis-runtime/src/control.rs,code:crates/cordis-runtime/src/runtime/owner.rs,code:crates/cordis-runtime/src/storage.rs | A:run,run_with_contract | S:状态发布受运行根持有并按停止信号写最后快照；Unix 监听 SIGTERM/SIGINT，Windows 监听 CtrlC/Break/Close/Shutdown
+runtime.rs[RW8L]: F:恢复持久部署并运行管理、信号与检查点循环，包含内嵌 KV 换代的真实读写回归 | R:code:crates/cordis-runtime/src/control.rs,code:crates/cordis-runtime/src/runtime/owner.rs,code:crates/cordis-runtime/src/storage.rs | A:run,run_with_contract | S:运行根持有状态发布和退出清理；内嵌测试经实际部署挂载内存库，切换到文件库后读取并保存原消息
 status.rs[OO6M]: F:从监管器实况、部署声明、票据与宿主采样构造可发布的运行快照 | R:code:crates/cordis-runtime/src/runtime.rs,code:crates/cordis-runtime/src/control/outcomes.rs,code:crates/cordis-supervisor/src/manager/native.rs | A:View,Status,write | S:按连接映射库编号；一般查询读取最近采样，周期写出复用缓冲仅在内容变化时落盘
 storage.rs[PD8L]: F:管理状态目录、部署决定、来源、覆盖与检查点的原子持久化及中断恢复 | R:code:crates/cordis-runtime/src/control/batch.rs,code:crates/cordis-runtime/src/control/sources.rs,code:formal/DirectoryInitialization.lean | A:Store,CommitError,Committed,checkpoint_shared | S:初始化创建并同步 consumed、data 与状态根目录，检查点直接编码原子发布不再维护内存缓存；Windows 拆分目录锁/PID 锁与部署锁并先 drop 再 rename
 
@@ -218,7 +218,7 @@ tests.rs[TV3T]: F:核验 launchd、systemd 与 WindowsTask 的标准服务安装
 scopes.rs[FC6S]: F:校验作用域关系并按祖先次序展开继承的逻辑部署视图 | R:code:crates/cordis-runtime/src/config.rs | A:Configuration::expand_scopes | S:接口元数据表按字段覆盖，其他值由最近一层替换
 
 ===/<repository>/crates/cordis-runtime/src/control/===
-batch.rs[AW8L]: F:准备统一目标并协调后端、网页、程序来源和持久提交 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-runtime/src/control/web.rs,code:crates/cordis-runtime/src/storage.rs | A:start_target,apply_deployment_batch | S:已接纳和候选共用 Mounted::same_as 与必要挂载记录；页面或恢复失败统一经 hold_and_require_recovery 保留现场，持久决定与退役错误分别记录
+batch.rs[AW8L]: F:协调运行和网页目标的部署批次，根据库成员及来源差异选择换库或重建组 | R:code:crates/cordis-runtime/src/control/web.rs,code:crates/cordis-runtime/src/storage.rs,code:crates/cordis-supervisor/src/manager/batch.rs | A:start_target,apply_deployment_batch | S:相同成员集仅准备有变化的原生库；整组变更携带具体执行位置。决定窗口前保有原挂载与失败恢复材料
 contract.rs[TQ5T]: F:等待被测实例激活并恢复契约套件，按当前实例所有者读取失败 | R:code:crates/cordis-runtime/src/contract.rs,code:crates/cordis-runtime/src/control.rs | A:contract_settle | S:-
 outcomes.rs[DW6S]: F:按调用实例保留有界票据和终态，缺省票据使用随机 UUID | R:code:crates/cordis-runtime/src/request.rs,code:crates/cordis-runtime/src/builtins.rs | A:BatchOutcomes,PendingBatch | S:自选标识命中保留记录时沿用原结果，受理响应写出后执行，预约中断记录拒绝
 sources.rs[PD7M]: F:从当前后端或网页所有者确认实例程序来源并提供离线读取 | R:code:crates/cordis-runtime/src/control.rs,code:crates/cordis-runtime/src/storage.rs | A:SourceBindings,offline_sources | S:写盘成功由 Store 确认，目录同步失败保持待发布标记；消费方按已提交程序绑定查询
@@ -259,22 +259,22 @@ model.rs[LE7S]: F:声明组件生命周期、命名及类型化依赖、提供�
 service.rs[LE7S]: F:提供类型化服务代理、作用域对象及可序列化的借用资源 | R:code:crates/cordis-abi/src/object.rs,code:crates/cordis-abi/src/encoding.rs | A:Interface,Service,Scoped,BorrowedService | S:接收借用服务时持有本调用导入的引用；代理最后一份引用释放时归还对象租约
 
 ===/<repository>/crates/cordis-supervisor/===
-Cargo.toml[FV4T]: F:定义监管器 0.1.8 的内核、连接、进程和路由依赖，将测试用 nix 限定在 Unix 目标 | R:code:crates/cordis-supervisor/src/manager.rs | A:- | S:-
+Cargo.toml[FV4T]: F:声明监管器的内核、原生宿主、进程连接、路由及平台测试依赖 | R:code:crates/cordis-host/Cargo.toml,code:crates/cordis-supervisor/src/manager.rs | A:- | S:-
 
 ===/<repository>/crates/cordis-supervisor/src/===
 lib.rs[RE4T]: F:公开管理器以及进程监管和 UP/1 连接接口 | R:code:crates/cordis-supervisor/src/manager.rs,code:crates/cordis-process/src/lib.rs | A:- | S:-
-manager.rs[RE8L]: F:持有监管目录和结构变更队列，统一协调部署、页面与废弃冻结租约 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-supervisor/src/manager/lifecycle.rs | A:Manager,InstanceLifecycle,RetiredImageBasis | S:管理工作者收回被放弃的冻结权限，结构变更及异常恢复沿同一调度入口
+manager.rs[RE8L]: F:持有监管目录和变更队列，协调各类宿主的部署、运行快照和清理 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-supervisor/src/manager/lifecycle.rs | A:Manager,GroupLaunch,InstanceLifecycle | S:连接和上下文共享进程级编号分配器，多个监管器共存时仍能归属正确；运行快照显示端点的操作系统 PID
 
 ===/<repository>/crates/cordis-supervisor/src/manager/===
-batch.rs[AW9L]: F:提供统一部署事务入口与批次索引，协调预检、冻结、切换、提交窗口与回滚 | R:code:crates/cordis-supervisor/src/manager/batch/prepare.rs,code:crates/cordis-supervisor/src/manager/batch/apply.rs,code:crates/cordis-supervisor/src/manager/lifecycle.rs | A:BatchInstance,BatchReplacement,BatchCommit,BatchFailure,DeploymentDecision | S:批次索引统一实例身份与存续分组；原资源保留到决定明确，拒绝由原批次恢复，恢复失败保留两代
+batch.rs[AW9L]: F:协调按库及按组的统一部署事务、准备验证、冻结、切换、提交和恢复 | R:code:crates/cordis-supervisor/src/manager/batch/prepare.rs,code:crates/cordis-supervisor/src/manager/batch/apply.rs,code:crates/cordis-supervisor/src/manager/lifecycle.rs | A:BatchInstance,BatchReplacement,DeploymentDecision | S:内嵌组、进程组和旧进程计划共用事务；旧定义及资源保留至决定明确，恢复失败时两代均保留
 generation.rs[RE8L]: F:管理加载代、远端效应、插件描述符及该代的上下文绑定 | R:code:crates/cordis-supervisor/src/manager/instance.rs,code:crates/cordis/src/context.rs,code:crates/cordis-up/src/payload.rs | A:Generation,RemoteComponent,RemoteEffect | S:捕获纪元由绑定 Context 持有，准入由内核决定；不可变配置及继承状态由加载代共享
 handlers.rs[IN8L]: F:分派连接上的服务、效应、视图、按隔离域过滤的命名事件及资源操作，支持按效应作用域撤回服务 | R:code:crates/cordis-supervisor/src/manager/routing.rs,code:crates/cordis-up/src/rpc.rs | A:- | S:provide 携带非零 scope 时校验连接归属并经 defer_async 绑定 provision.dispose；emit 按发送视图的命名事件隔离域过滤监听器，无效请求终止连接
-lifecycle.rs[RE9L]: F:协调分组接入、进程握手、描述符解析、接口预检、定义激活与分组退役 | R:code:crates/cordis-supervisor/src/manager/lifecycle/state.rs,code:crates/cordis-supervisor/src/manager/lifecycle/instances.rs,code:crates/cordis-supervisor/src/manager/lifecycle/recovery.rs | A:FrozenSnapshot,Manager::attach_group,Manager::detach_group,Manager::replace_group | S:分组摘除与停机共用 teardown_group 统一注销定义并退役进程；描述符和组件声明均绑定连接元数据预算
+lifecycle.rs[RE9L]: F:为内嵌原生宿主、独立进程和既有连接建立握手、生成组件定义并统一退役 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-process/src/lib.rs,code:crates/cordis-supervisor/src/manager/lifecycle/recovery.rs | A:Manager::attach_group,Manager::attach_connection,Manager::replace_group,Manager::detach_group | S:宿主的实际启动方式由 GroupProgram 选择；握手失败先停止端点再释放核心登记，描述符和组件仍占用连接预算
 metadata.rs[MP5T]: F:把连接的描述、对象和错误保留量交给路由元数据预算管理 | R:code:crates/cordis-routing/src/metadata.rs | A:- | S:保留错误超额时结束该连接并记录有界诊断
-model.rs[FC6S]: F:声明监管器设置、分组和恢复策略，按退役指标选择整组恢复条件 | R:code:crates/cordis-supervisor/src/manager/native.rs,code:crates/cordis-up/src/payload.rs | A:GroupSpec,RestartPolicy,RetiredImageBasis | S:默认使用累计退役数；选定指标缺失时沿用旧字段
-native.rs[RE7L]: F:准备和替换原生库，采样退役指标并按策略恢复宿主组 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-host/src/lease.rs | A:Manager::replace_library,Manager::library_retirement,Manager::sample_libraries | S:累计及句柄策略复用退役应答，物理指标按需采样；重启计划持有对应缓存租约
+model.rs[FC6S]: F:定义内嵌与独立进程两类组启动程序、监管参数、故障及恢复策略 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-supervisor/src/manager/native.rs | A:GroupProgram,GroupSpec,GroupLaunch,RestartPolicy,RetiredImageBasis | S:旧 GroupSpec 命令列表转换为进程程序，保留原调用语义；可选物理映像指标缺席时使用累计值
+native.rs[RE7L]: F:准备原生库候选并组内换代，查询退役指标，维护活动来源和恢复计划 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-host/src/lease.rs | A:Manager::replace_library,Manager::library_retirement,Manager::sample_libraries | S:内嵌组更新实际库路径并保有缓存租约，退役阈值仅驱动独立进程重启；整组换代与库替换分别记录
 routing.rs[MN8L]: F:从作用域和已提交依赖选择服务路由并转发跨连接对象 | R:code:crates/cordis-routing/src/directory.rs,code:crates/cordis-supervisor/src/manager/views.rs | A:Manager::remote_service_in | S:已提交绑定按请求次版本校验；编号和所有权在路由锁内维护，调用和资源释放在锁外
-transition.rs[AW8M]: F:沿实际绑定、父子关系及同插件候选接口计算影响闭包并确认变更 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-supervisor/src/manager/views.rs | A:select_instances,confirm_transition | S:动态子组件匹配接口版本与域；replace_plan 归还计划时一并回收宿主 --cache-dir 目录，保障 Windows 退出后释放 DLL 副本
+transition.rs[AW8M]: F:沿组件绑定及父子关系求出替换影响范围，确认提交并释放旧组启动计划 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-supervisor/src/manager/views.rs | A:select_instances,confirm_transition | S:释放旧计划后回收来源租约的目录；进程程序还按其启动参数回收独立宿主缓存
 trusted.rs[RI7T]: F:在核心上下文记录调用来源并让派生视图和子组件继承 | R:code:crates/cordis-supervisor/src/manager/views.rs,code:crates/cordis-sdk/src/metadata.rs | A:Manager::caller_context | S:业务拦截元数据与核心建立的来源分别持有
 views.rs[RE7M]: F:管理派生视图、隔离和拦截，并为实例生命周期分配私有服务域 | R:code:crates/cordis-supervisor/src/manager/instance.rs,code:crates/cordis-supervisor/src/manager/lifecycle.rs | A:Manager::derive_context,Manager::instance_lifecycle_view,Manager::page_context | S:实例域与页面命名域独立；提供方及等待方共享租约，最后一个视图撤回域记录
 instance.rs[RE7T]: F:在实例私有域中用内核服务表达已提交的远端加载代 | R:code:crates/cordis-supervisor/src/manager/generation.rs,code:crates/cordis-supervisor/src/manager/views.rs | A:InstanceLifecycle,InstanceGeneration | S:固定类型键配合私有域；弱引用固定旧代身份，父组件和父视图由该代给出
@@ -294,7 +294,7 @@ Cargo.toml[FV3T]: F:声明公开可发布的共享运行时类型库 0.1.3 元�
 
 ===/<repository>/crates/cordis-types/src/===
 context.rs[LD4T]: F:定义隔离域、拦截元数据和上下文派生选项的数据格式 | R:code:crates/cordis-up/src/payload.rs | A:Isolation,Interception,ContextOptions | S:-
-lib.rs[LD6S]: F:定义服务两端共享的实例、组、票据、换代、运行采样结果并导出注册表索引类型 | R:code:crates/cordis-sdk/src/builtin.rs,code:crates/cordis-runtime/src/status.rs,code:crates/cordis-types/src/registry.rs | A:RuntimeSnapshot,BatchOutcome,BatchTicket,RegistryIndex | S:-
+lib.rs[LD6M]: F:定义运行采样、实例、分组、票据和原生宿主选择的共享类型 | R:code:crates/cordis-runtime/src/config.rs,code:crates/cordis-dev/src/pack/mod.rs,code:crates/cordis-types/src/registry.rs | A:NativeHost,RuntimeSnapshot,BatchOutcome,BatchTicket,RegistryIndex | S:显式宿主设置优先；省略设置时格式 3 选择应用内执行，早期格式选择独立进程
 registry.rs[LD6M]: F:定义 cordis-registry/v1 分发索引数据结构，校验模式、插件名、64 位 SHA-256 与文件名边界 | R:code:crates/cordis-types/src/lib.rs,code:plugins/installer/src/lib.rs | A:RegistryIndex,RegistryPlugin,RegistryVersion,RegistryArtifact,ArtifactKind | S:保持 Rust 1.85 语法兼容；artifact_for 优先匹配精确目标三元组并回退 any，filename 禁止路径穿越
 verification.rs[LD5T]: F:定义契约断言、验证报告和受检库验证印记的数据格式 | R:code:crates/cordis-dev/src/receipts.rs | A:ContractAssertion,ContractReport,VerificationReceipt | S:-
 
@@ -351,7 +351,7 @@ lifecycle.rs[RW7T]: F:定义纤程状态和纯生命周期决策接口，接入�
 lifecycle_generated.rs[RW7S]: F:实现由 Lean 决策树生成的纤程迁移、当前性及效应清理分支 | R:code:crates/cordis/src/lifecycle.rs,code:formal/Generate.lean,code:tools/verify_semantics.py | A:target,refresh,finish,current_epoch,cleanup | S:保持故障、失活及在途分支的短路，纪元相等谓词按需执行
 
 ===/<repository>/docs/===
-00-strategy.md[SB6T]: F:解释共享上下文下的时间与空间可组合性以及插件运行边界 | R:code:docs/01-semantics.md,code:docs/15-universal-socket.md | A:- | S:-
+00-strategy.md[SB6T]: F:解释组件依赖与效应的时空可组合性，以及应用内与独立进程的部署含义 | R:code:docs/01-semantics.md,code:docs/15-universal-socket.md | A:- | S:-
 01-semantics.md[SB8M]: F:规定依赖和效应的组件生命周期，并定义 Rust 加载纪元视图的效应准入 | R:code:docs/04-conformance.md,code:crates/cordis/src/context.rs,code:docs/formal-semantics.md | A:R-CTX-1,R-CTX-2,R-CTX-3 | S:过期视图允许清理时读取原已提交绑定，新效应由同锁纪元检查决定
 02-architecture.md[SB7T]: F:规定单内核状态、服务隔离、锁边界及串行调和规则 | R:code:crates/cordis/src/kernel.rs,code:docs/01-semantics.md | A:- | S:回调和 Future 轮询发生在状态锁外；挂起清理计数与派发错误在状态锁内同步，零计数允许跳过扫描
 03-roadmap.md[SQ4T]: F:列出内核从工作区建立到依赖重绑定和多线程运行的里程碑验收 | R:code:docs/14-roadmap-phase2.md | A:- | S:-
@@ -361,16 +361,16 @@ lifecycle_generated.rs[RW7S]: F:实现由 Lean 决策树生成的纤程迁移、
 12-abi-v1.md[SE8S]: F:说明原生 ABI 的数据和调用寿命、兼容期及下一代固定入口设计 | R:code:crates/cordis-abi/src/raw.rs,code:docs/abi/v1-layout.txt,code:docs/PROGRESS.md | A:- | S:Rust SDK 0.2.3 对含异步方法的表单独核对最终结果布局，与 0.2.2 混用时按名称调用
 13-runtime-architecture.md[SV6S]: F:说明运行时分工、部署装配与宿主协议执行、传输所有权 | R:code:crates/cordis-dev/src/pack/artifacts.rs,code:crates/cordis-runtime/src/control/batch.rs,code:crates/cordis-up/src/rpc.rs | A:- | S:宿主协议在主线程推进，原生执行器独立；请求完成权和连续超时计数由同一临界区决定
 14-roadmap-phase2.md[SQ5T]: F:定义共享宿主、原生契约、大结果和独立应用交付的验收场景 | R:code:docs/04-conformance.md,code:docs/PROGRESS.md | A:- | S:-
-15-universal-socket.md[SE7T]: F:说明核心、共享宿主、进程与网页的接入方式、清单身份来源、版本范围和诊断 | R:code:docs/12-abi-v1.md,code:docs/16-up1-protocol.md,code:formal/ManifestCompatibility.lean | A:- | S:原生清单可从实际库推断身份，打包解析为具体版本。视图按主版本归一，服务握手有独立版本契约
+15-universal-socket.md[SE7T]: F:说明内核与宿主的职责、插件位置与调用路径，以及版本发现和生命周期 | R:code:docs/12-abi-v1.md,code:docs/16-up1-protocol.md,code:docs/adr/0018-core-isolation.md | A:- | S:格式 3 默认进程内放置原生组，各组保留独立连接；进程级故障的影响取决于实际放置位置
 16-up1-protocol.md[SN8S]: F:规定 UP/1 帧、字节与并发预算、调用时限、终态和资源所有权 | R:code:crates/cordis-up/src/rpc.rs,code:crates/cordis-up/src/codec.rs | A:- | S:Rust 写端首字节前可撤回或更新剩余时限；控制消息用保留额度保持 FIFO；回调额度至实际析构
 17-upstream-ecosystem-compat.md[SE4T]: F:说明原版 JavaScript 包兼容所需宿主语义和 C0 至 C4 专项状态 | R:code:docs/adr/0050-upstream-compat-host.md | A:- | S:-
 18-public-ecosystem-roadmap.md[SE6S]: F:说明 Rust-cordis 分发、远端安装、原版 JS 兼容与常用 WIT 接口的 E1 至 E4 实施计划与检查要求 | R:code:docs/17-upstream-ecosystem-compat.md,code:docs/adr/0050-upstream-compat-host.md,code:docs/PROGRESS.md | A:- | S:动工前先跑 Lean 检查确认模型可构建且生成文件一致；扩展能力由独立插件或外部宿主提供，核心不加网络与脚本引擎
 19-registry-v1.md[SE5T]: F:规定 JSON 或 TOML 索引、可选 UTF-8 BOM、校验缓存、固定来源和旧清单迁移 | R:code:crates/cordis-types/src/registry.rs,code:plugins/installer/src/lib.rs | A:- | S:旧清单缺失的仓库元数据保留为空，实际版本和分组来自核心
 20-js-compat-matrix.md[SE5T]: F:说明兼容宿主的 JS 接口、跨进程边界、单个入口失败的隔离及事件轨迹验证 | R:code:hosts/cordis-compat-node/src/host.mjs,code:hosts/cordis-compat-node/src/event-dispatch.mjs,code:formal/CompatDispatch.lean | A:- | S:-
 21-contributor-ecosystem-guide.md[SE5T]: F:介绍三端命令行安装、不同语言插件选择、常用 WIT 接口、索引发布方法与三端常见问题排查 | R:code:docs/19-registry-v1.md,code:docs/20-js-compat-matrix.md,code:examples/ecosystem-showcase/README.md | A:- | S:-
-PROGRESS.md[SV6T]: F:记录各发行版组件版本及 v0.4.0 至 v0.4.3 的发行内容，含 v0.4.3 描述符缓存带来的启动提速 | R:code:docs/guide.md,code:docs/18-public-ecosystem-roadmap.md | A:- | S:原生 ABI 沿用 1.2，固定入口实验沿独立门槛评价
+PROGRESS.md[SV6T]: F:列出发行历史、组件版本和开发中的 0.1.12 内嵌原生宿主 | R:code:docs/guide.md,code:docs/18-public-ecosystem-roadmap.md | A:- | S:开发中格式 3 与现有发行行为分别记录；原生 ABI 继续沿用 1.2
 context-paradigm.md[SB7S]: F:将论文中的上下文、可撤销效应、反应式依赖与插件组合映射到 Lean 设计模型和 Rust 实现 | R:code:formal/RevertibleEffects.lean,code:formal/ReactiveCoeffects.lean,code:formal/PluginPrinciple.lean,code:docs/component-ownership.md | A:- | S:业务逆操作随本次效应记录并逆序执行；选择性撤销和合并重分组分别依赖所有权或可交换条件及元数据代数规律
-guide.md[SE6S]: F:说明 v0.3.1 工程创建、部署格式、管理票据、打包和启动恢复行为 | R:code:docs/PROGRESS.md,code:docs/deployment-semantics.md | A:- | S:启动与状态查询依当前配置定位状态目录，启动候选被拒且原部署恢复时由状态查询显示错误
+guide.md[SE6S]: F:说明工程创建、三种部署格式、宿主选择、启动恢复、管理与打包 | R:code:docs/PROGRESS.md,code:docs/deployment-semantics.md,code:crates/cordis-runtime/src/config.rs | A:- | S:省略格式号采用格式 1；格式 3 默认内嵌原生库，命令型插件和 WebView 按各自入口执行
 deployment-semantics.md[SB7T]: F:规定部署决定、检查点和资源转交的恢复语义 | R:code:docs/01-semantics.md,code:crates/cordis-runtime/src/storage.rs,code:tools/deployment_model.py | A:- | S:缓存发布依赖同步确认；Windows 检查目录存在，断电后目录项可达性是平台假设
 component-ownership.md[SB7T]: F:将框架第一性原理映射到九个架构域的事实、资源与验证入口 | R:code:docs/context-paradigm.md,code:docs/formal-semantics.md,code:crates/cordis-supervisor/src/manager/instance.rs | A:- | S:内核调用通用组件加载闭包，监管器经当前加载代连接把业务执行交给宿主
 formal-semantics.md[SQ7T]: F:说明 Lean 模块作为设计模型的定位、各模块的主要结论、与之逐字节核对的生成文件及检查命令 | R:code:tools/verify_semantics.py,code:formal/Generate.lean,code:formal/GenerateHostContracts.lean | A:- | S:Rust 源码不与 Lean 模型机械绑定，改变模型所述行为时须同步修改或删除对应模型
@@ -397,7 +397,7 @@ v1.1-layout.txt[SE5T]: F:记录 ABI 1.1 扩展宿主表和 block_in_place 槽的
 0015-abi-ownership-and-errors.md[SE5T]: F:说明 ABI v1 对错误、拥有缓冲、对象、Future 与 Waker 的所有权表达 | R:code:docs/12-abi-v1.md | A:- | S:-
 0016-dependency-availability.md[SB5T]: F:说明版本和可用性谓词如何决定依赖等待与旧定义退役 | R:code:docs/11-plugin-model.md | A:- | S:-
 0017-runtime-protocols-and-parsers.md[SC4T]: F:规定部署格式由实际解析模块依赖成熟库，测试依赖归测试构建 | R:code:docs/13-runtime-architecture.md | A:- | S:-
-0018-core-isolation.md[SR5T]: F:解释独立宿主进程对核心的故障隔离以及组内共同故障范围 | R:code:docs/15-universal-socket.md | A:- | S:-
+0018-core-isolation.md[SR5T]: F:说明内嵌和独立原生宿主的进程寿命、故障范围及实例生命周期 | R:code:docs/15-universal-socket.md | A:- | S:内嵌部署中内核和插件共用应用进程，独立程序按组接受监管恢复
 0019-two-sockets.md[SN5T]: F:区分同宿主就地分派及跨进程的 UP/1 拥有对象调用 | R:code:docs/15-universal-socket.md | A:- | S:-
 0020-wit-idl.md[SE4T]: F:选择 WIT 表达接口和资源，解析器及语言绑定生成归开发工具 | R:code:docs/12-abi-v1.md | A:- | S:-
 0021-process-control-and-fuzzing.md[SR4T]: F:记录插件进程组回收约定及真实边界的历史模糊测试 | R:code:docs/16-up1-protocol.md | A:- | S:-
@@ -827,17 +827,17 @@ runtime.ts[RU6S]: F:装载、激活和清理网页组件，并向核心报告页
 socket.ts[IN5T]: F:把 WebSocket 二进制消息转换为共享 UP/1 输入和输出流 | R:code:sdks/typescript/cordis-sdk/src/wire.ts | A:Socket | S:-
 
 ===/<repository>/skills/cordis-first-principles/===
-SKILL.md[SE5T]: F:以极简通用内核、一切皆插件与时空可组合性为原点，建立事实归属、四条推论、兼容宿主与标准契约导航 | R:code:skills/cordis-first-principles/references/principles.md,code:skills/cordis-first-principles/references/plugin-basics.md | A:- | S:原版 JS cordis 插件经 hosts/cordis-compat-node 接入；公共标准契约含 installer、mcp、llm、jobs 与 storage
+SKILL.md[SE5T]: F:以组件组合、效应归属和版本契约指导插件设计，区分插件来源、运行形态与宿主位置 | R:code:skills/cordis-first-principles/references/principles.md,code:skills/cordis-first-principles/references/plugin-basics.md | A:- | S:格式 3 的应用进程可充当原生宿主；独立程序和浏览器各有执行入口，原版 JS 通过兼容宿主接入
 
 ===/<repository>/skills/cordis-first-principles/references/===
 calls.md[SP5S]: F:说明长任务提交和查询、调用期限、线程配置与错误处理 | R:code:docs/adr/0051-native-synchronous-wait.md,code:skills/cordis-first-principles/references/resources-state.md | A:- | S:-
-deployment.md[SV5S]: F:说明 macOS/Windows/Linux 平台状态、宿主分组与内存控制、服务安装（launchd/systemd/Task Scheduler）及状态恢复 | R:code:crates/cordis-runtime/src/catalog.rs,code:skills/cordis-first-principles/references/packaging.md | A:- | S:原生插件省略 group 时格式 1 按插件名分组、格式 2 归入 native 组；热替换默认不卸载旧映像，需调低 retired_image_limit 回收
+deployment.md[SV5S]: F:说明三端服务安装、原生宿主部署、内存与退役策略、运行状态及恢复 | R:code:crates/cordis-runtime/src/catalog.rs,code:skills/cordis-first-principles/references/packaging.md | A:- | S:内嵌组共用应用 PID，独立宿主按组恢复；库退役阈值适用于独立进程，内嵌默认在支持主动卸载时按租约回收
 dynamic.md[SE4T]: F:说明按名称取得服务并传递参数、资源和异步结果 | R:code:crates/cordis-sdk/src/dynamic.rs | A:- | S:-
 http.md[SN4T]: F:说明 HTTP 路由提供方、通用字节流、可信页面来源和密钥授权 | R:code:plugins/http-api/wit/http.wit,code:plugins/stream-api/wit/stream.wit | A:- | S:-
 migration.md[SV4T]: F:说明从现有应用识别事实所有者、分配插件职责和验证迁移 | R:code:skills/cordis-first-principles/references/principles.md | A:- | S:-
-packaging.md[SV4T]: F:说明 macOS/Linux/Windows 原生与脚本应用的发布输入、解释器布局、PE/Mach-O/ELF 检查、签名和运行验证 | R:code:crates/cordis-dev/src/pack/mod.rs | A:- | S:-
-plugin-basics.md[SE4T]: F:说明原生共享宿主、独立分组与多语言进程插件的形态权衡、脚手架生成及 SDK 基本要求 | R:code:crates/cordis-dev/src/scaffold.rs | A:- | S:非高频同组直调场景优先独立进程或跨组调用，避开共享故障域与动态库映像残留
-principles.md[SE5S]: F:展开守住一切皆插件与时空可组合性的四条工程推论、拆包边界、不改内核步骤与交付自查清单 | R:code:skills/cordis-first-principles/SKILL.md,code:skills/cordis-first-principles/references/deployment.md | A:- | S:拆包需独立部署、复用、替换或隔离理由；apply 须幂等，无第三方 Tokio 生态的原生插件设 tokio=false，大载荷走字节流
+packaging.md[SV4T]: F:说明原生和脚本应用的发布输入、程序清单、解释器布局、平台签名与运行验证 | R:code:crates/cordis-dev/src/pack/mod.rs,code:crates/cordis-dev/src/pack/signing.rs | A:- | S:开发机的宿主用于探测；内嵌应用由 cordis 装载动态库，第三方库签名权限随装载者确定
+plugin-basics.md[SE4T]: F:介绍进程内原生插件、独立宿主、脚本及网页的选型和新建工程方法 | R:code:crates/cordis-dev/src/scaffold.rs,code:skills/cordis-first-principles/references/deployment.md | A:- | S:格式 3 以应用进程为默认原生宿主；进程插件仍按清单命令启动
+principles.md[SE5S]: F:解释插件组合原则、事实所有者、职责拆分和内核接口的选择 | R:code:skills/cordis-first-principles/SKILL.md,code:skills/cordis-first-principles/references/deployment.md | A:- | S:内核协调依赖、宿主调用插件，两类职责可在同一进程实现；拆包应对应独立交付、复用或替换需求
 python.md[SE4S]: F:给出 Python 进程插件的依赖装配、独立与 python-sdk 共享 WIT 绑定生成及组件效应状态示例 | R:code:sdks/python/README.md | A:- | S:stdout 承载 UP/1 禁止 print；带同版 cordis_sdk 时优先用 --lang python-sdk 生成精简绑定
 repository.md[SV4T]: F:列出仓库模板来源、SDK 构建、Python 依赖和发布路径规则 | R:code:sdks/typescript/build.mjs,code:tools/build_paths.rs | A:- | S:-
 resources-state.md[SD5T]: F:解释插件资源归属、可逆效应和替换的状态继承行为 | R:code:docs/11-plugin-model.md | A:- | S:-
@@ -869,7 +869,7 @@ build_paths.py[XV4T]: F:把共享路径映射与现有 Rust 和 C/C++ 编译环�
 build_paths.rs[XV5S]: F:为 Rust 工具构造实际 Cargo 调用使用的跨平台路径映射环境 | R:code:tools/path-remapping.json,code:crates/cordis-dev/src/pack/artifacts.rs | A:environment | S:按目标区分 Apple 链接参数与 Windows MSVC 规则，剥离 \\?\ 前缀并保留已有参数 token 语义
 conformance.py[XQ5S]: F:提取上游场景并检查一致性矩阵及 Rust 测试关联 | R:code:docs/04-conformance.md,code:tools/conformance_run.py | A:list,init,check | S:矩阵条目身份唯一，适用测试引用供独立执行器解析
 path-remapping.json[FV4T]: F:统一 Rust、C/C++ 和 Apple 链接调试路径重映射规则 | R:code:tools/build_paths.rs,code:tools/build_paths.py | A:- | S:-
-release.py[OV6M]: F:构建并检验 macOS/Linux/Windows 三端发行包与九项核心插件，生成归档及 SHA-256 清单 | R:code:tools/release/README.md,code:tools/build_paths.py,code:tools/release/cordis.toml | A:build,inspect,archive_package,merge_checksums,render_release_config | S:三端核对 Mach-O/ELF/PE 架构并做全字节路径隐私零命中检查，短用户名按路径段匹配避免误报；发行配置把安装副本放在 .cordis/plugins，来源目录为 plugins
+release.py[OV6M]: F:构建三端程序与插件，装配并检查归档，生成发行摘要与使用说明 | R:code:tools/release/README.md,code:tools/build_paths.py,code:tools/release/cordis.toml | A:build,inspect,archive_package,merge_checksums,render_release_config | S:从共同格式 3 模板渲染目标平台的 HTTP 库名，发布配置保留独立的来源和安装目录；架构和路径隐私按实际产物检查
 source_lines.py[XQ3T]: F:使用 cloc 的 Rust 注释规则统计源码并按文件保留重复内容 | R:code:docs/13-runtime-architecture.md | A:- | S:-
 unsafe_audit.py[XQ3T]: F:以 Cargo 执行原生 ABI 的 unsafe 审计测试入口 | R:code:crates/cordis-abi/Cargo.toml | A:- | S:-
 deployment_model.py[TQ5S]: F:探索两份部署的持久决定、崩溃恢复与有限图上的影响闭包并核对不变量 | R:code:docs/deployment-semantics.md,code:crates/cordis-runtime/src/storage.rs | A:check,graph_cases | S:图覆盖三节点与全部起始集合，状态搜索至指定深度或固定点
@@ -878,8 +878,8 @@ conformance_run.py[XQ7M]: F:将固定上游矩阵绑定到 Rust 测试程序，�
 verify_semantics.py[XQ7S]: F:构建 Lean 设计模型，拒绝 sorry 与 axiom 等逃逸，逐字节核对生成的生产文件并回放 JS 兼容宿主轨迹 | R:code:formal/Generate.lean,code:formal/GenerateHostContracts.lean,code:formal/compat_effect_probe.mjs,code:formal/compat_event_probe.mjs | A:main,generated_outputs,check_compat_trace,--write-generated | S:只有列入 generated_outputs 的文件与 Lean 机械相连，其余 Rust 源码不受此检查约束
 
 ===/<repository>/tools/release/===
-README.md[SV4T]: F:为三端正式发行包生成组件版本表、双平台启动示例、查询与安全说明 | R:code:tools/release.py,code:docs/guide.md | A:- | S:-
-cordis.toml[FN3T]: F:配置发布包的 HTTP 入口、转发授权、插件安装与来源目录及默认检查点周期 | R:code:tools/release/README.md,code:tools/release.py | A:- | S:安装副本与来源目录分开，避免下次启动把自己的副本当作新插件探测
+README.md[SV4T]: F:为三端发行包提供启动命令、版本信息、状态查询及格式 3 原生宿主说明 | R:code:tools/release.py,code:docs/guide.md | A:- | S:-
+cordis.toml[FN3T]: F:声明发行配置的格式 3 原生宿主、HTTP 服务、插件安装与来源目录 | R:code:tools/release.py,code:tools/release/README.md | A:- | S:平台发布工具替换 HTTP 库文件名，安装目录和来源目录彼此独立
 smoke.py[TV5T]: F:在发行安装目录启动核心，按运行快照识别实际 HTTP 实例，读取首页后有序停机 | R:code:.github/workflows/ci-cross-platform.yml,code:tools/release/cordis.toml,code:crates/cordis-runtime/src/cli.rs | A:run | S:启动判据同时匹配核心 PID 和 HTTP 实例状态，使用随包配置中的监听地址
 
 ===/<repository>/benchmarks/deployment/===
@@ -1037,12 +1037,12 @@ lakefile.toml[FV5S]: F:登记运行时、宿主语义与清单兼容 Lean 模块
 lean-toolchain[FV4T]: F:固定证明构建和验证用 Lean 4.19.0 工具链 | R:code:formal/lakefile.toml,code:tools/verify_semantics.py | A:- | S:-
 
 ===/<repository>/crates/cordis-host/src/host/===
-client.rs[IE7M]: F:实现原生插件向核心发起的上下文派生、效应、服务、事件与状态导出操作 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-host/src/wire.rs,code:crates/cordis-host/src/objects.rs | A:Host::effect,Host::provide,Host::get,Host::on,Host::emit,Host::export_state | S:单对象导出请求统一经 send_with_object 绑定发送提交时机，发送失败自动回收出口
-protocol.rs[IN7M]: F:实现核心到原生宿主的 UP/1 Handler、请求分派、异步回调准入与上下文释放 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-host/src/callback.rs,code:crates/cordis-host/src/wire.rs | A:Handler | S:回调通知按实际帧字节取得额度并由原生执行器持有至析构；释放基上下文同步调度其全部派生视图关闭
+client.rs[IE7M]: F:将原生插件的上下文派生、效应、服务、事件和状态登记转为核心请求 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-host/src/abi/handles.rs,code:crates/cordis-host/src/objects.rs | A:Host::context_derive,Host::get,Host::provide,Host::effect | S:首次接纳派生视图时绑定对应 ABI 上下文；对象出口随消息提交，发送失败回收
+protocol.rs[IN7M]: F:接收 UP/1 握手、组件生命周期、服务和库操作，并调度原生回调 | R:code:crates/cordis-host/src/host.rs,code:crates/cordis-host/src/abi/handles.rs,code:crates/cordis-host/src/callback.rs | A:Handler | S:上下文绑定覆盖组件运行期，作用域绑定覆盖同步或异步回调的执行期；通知资源随执行结束归还
 
 ===/<repository>/crates/cordis-supervisor/src/manager/batch/===
 apply.rs[AW8L]: F:执行批次切换、稳定确认、提交、失败回滚、旧库退役与换代报告记录 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-supervisor/src/manager/native.rs,code:crates/cordis-supervisor/src/manager/lifecycle.rs | A:- | S:原生库退役按阈值触发整组重启并合并暂停统计；候选丢弃覆盖全部已准备来源并保留首个清理错误
-prepare.rs[AW8L]: F:准备进程和原生批次来源，执行全批配置与依赖预检并规划冻结集合 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-supervisor/src/manager/lifecycle.rs,code:crates/cordis-supervisor/src/manager/transition.rs | A:- | S:原生同组多候选按顺序合并描述符并保留旧库定义；非容许 Pending 模式下合并候选与外部内置服务校验依赖
+prepare.rs[AW8L]: F:为整组启动和组内库变更准备候选，检查配置、依赖并计算冻结范围 | R:code:crates/cordis-supervisor/src/manager/batch.rs,code:crates/cordis-supervisor/src/manager/lifecycle.rs,code:crates/cordis-supervisor/src/manager/transition.rs | A:- | S:旧进程计划转换为通用组计划；同组多个原生候选依次合并描述符，旧定义在确认前保留
 
 ===/<repository>/crates/cordis-supervisor/src/manager/lifecycle/===
 instances.rs[RE8M]: F:管理实例及父子页面实例的挂载、远端配置检查、更新、销毁与目录查询 | R:code:crates/cordis-supervisor/src/manager/lifecycle.rs,code:crates/cordis-supervisor/src/manager/generation.rs,code:crates/cordis-supervisor/src/manager/views.rs | A:Manager::mount,Manager::mount_in,Manager::mount_child_instance,Manager::mount_owned_child,Manager::update,Manager::dispose | S:子实例由父上下文的 owned-child 效应拥有并按纤程身份清理目录；根部署检查点仅选取直属管理器纤程的实例
@@ -1144,3 +1144,6 @@ Cargo.toml[FV3T]: F:配置 cordis-storage 强隔离存储动态库的 SDK 与接
 
 ===/<repository>/plugins/storage/src/===
 lib.rs[PD6M]: F:按核心调用方身份隔离键值，串行发布候选文件与内存状态 | R:code:plugins/storage-api/src/lib.rs,code:crates/cordis-sdk/src/metadata.rs | A:StorageComponent | S:先改名再发布内存；恢复优先使用实例已提交文件，文件缺席时从继承状态引入
+
+===/<repository>/crates/cordis-host/src/abi/===
+handles.rs[RE7S]: F:管理内嵌宿主的上下文、作用域、效应句柄和编码缓冲区持有的 ABI 对象 | R:code:crates/cordis-host/src/abi.rs,code:crates/cordis-host/src/host.rs,code:crates/cordis-host/src/objects.rs | A:Binding,Kind,resolve,import_object | S:上下文保留运行快照中的编号，连接内效应另配进程唯一编号；目标记录弱引用，绑定析构时移除
